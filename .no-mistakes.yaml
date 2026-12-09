@@ -1,0 +1,9 @@
+rebase:
+  base: origin/main
+review:
+  adversarial: true
+test:
+  require_e2e_evidence: true
+  evidence_dir: .no-mistakes/evidence
+lint:
+  command: make check
