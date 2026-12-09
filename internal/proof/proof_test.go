@@ -1,0 +1,98 @@
+package proof
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func createTestMedia(t *testing.T, dir string) (pngSHA, mp4SHA string) {
+	t.Helper()
+	pngPath := filepath.Join(dir, "desktop.png")
+	mp4Path := filepath.Join(dir, "walkthrough.mp4")
+
+	// Generate a 1-second synthetic video and single PNG frame using ffmpeg.
+	c1 := exec.Command("ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x240:d=1", "-frames:v", "1", pngPath)
+	if out, err := c1.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg png: %v (%s)", err, string(out))
+	}
+	c2 := exec.Command("ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x240:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4Path)
+	if out, err := c2.CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg mp4: %v (%s)", err, string(out))
+	}
+
+	var err error
+	pngSHA, err = FileSHA256(pngPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mp4SHA, err = FileSHA256(mp4Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pngSHA, mp4SHA
+}
+
+func TestValidateEvidenceFailClosed(t *testing.T) {
+	dir := t.TempDir()
+	pngSHA, mp4SHA := createTestMedia(t, dir)
+
+	manifest := EvidenceManifest{
+		TaskID:      "t-1",
+		CommitSHA:   "deadbeef1234",
+		ProjectType: "web",
+		TargetURL:   "http://127.0.0.1:4400",
+		CapturedAt:  time.Now().UTC(),
+		Screenshots: []ScreenshotEntry{
+			{Name: "desktop", Path: "desktop.png", SHA256: pngSHA, Note: "Desktop view"},
+		},
+		Video: &VideoEntry{
+			Path:   "walkthrough.mp4",
+			SHA256: mp4SHA,
+		},
+		ConsoleErrorsCount: 0,
+		NetworkErrorsCount: 0,
+	}
+
+	writeManifest := func(m EvidenceManifest) {
+		b, _ := json.MarshalIndent(m, "", "  ")
+		if err := os.WriteFile(filepath.Join(dir, "evidence.json"), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Positive case
+	writeManifest(manifest)
+	got, err := ValidateEvidence(context.Background(), dir, "deadbeef1234", "web")
+	if err != nil {
+		t.Fatalf("expected valid evidence to pass, got: %v", err)
+	}
+	if got.Video.DurationSec <= 0 {
+		t.Fatalf("expected positive video duration, got %f", got.Video.DurationSec)
+	}
+
+	// Negative 1: Stale commit SHA
+	if _, err := ValidateEvidence(context.Background(), dir, "different_sha", "web"); err == nil {
+		t.Fatalf("expected stale commit_sha to fail")
+	}
+
+	// Negative 2: Console errors present
+	badConsole := manifest
+	badConsole.ConsoleErrorsCount = 2
+	writeManifest(badConsole)
+	if _, err := ValidateEvidence(context.Background(), dir, "deadbeef1234", "web"); err == nil {
+		t.Fatalf("expected console errors to fail validation")
+	}
+
+	// Negative 3: Missing video for web project
+	noVideo := manifest
+	noVideo.Video = nil
+	writeManifest(noVideo)
+	if _, err := ValidateEvidence(context.Background(), dir, "deadbeef1234", "web"); err == nil {
+		t.Fatalf("expected missing video to fail for web project")
+	}
+}
