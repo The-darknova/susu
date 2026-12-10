@@ -11,6 +11,7 @@ Single source of truth for AI agents and human contributors working in `agent-fa
 | Path | Responsibility |
 | :--- | :--- |
 | `cmd/factory/` | CLI entrypoint (`serve`, `add`, `status`, `inspect`, `approve`, `reject`, `pause`, `resume`, `config`, `doctor`) |
+| `.agents/skills/agent-factory/` | Bundled agent control skill symlinked into `~/.agents/skills/agent-factory` by `make install` |
 | `internal/store/` | SQLite persistence (WAL mode), task state machine, run logs, evidence records, SSE pub/sub |
 | `internal/worktree/` | Isolated Git worktree lifecycle (`~/.local/share/agent-factory/worktrees/`), file-overlap locks, `gh pr create` |
 | `internal/quota/` | `agy usage` TSV poller, YAML stage router (`~/.config/agent-factory/stages.yaml`), quota floor gate, SHA-256 cycle breaker |
@@ -32,7 +33,7 @@ Single source of truth for AI agents and human contributors working in `agent-fa
   - `make test` - run `go test -race ./...`
   - `make lint` - run `go vet ./...` and frontend `tsc --noEmit`
   - `make check` - full lint, test, and build gate
-  - `make install` - symlink `bin/factory` to `~/.local/bin/factory`
+  - `make install` - symlink `bin/factory` to `~/.local/bin/factory` and `.agents/skills/agent-factory` to `~/.agents/skills/agent-factory`
 
 ## Core Invariants
 

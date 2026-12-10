@@ -19,8 +19,9 @@ lint:
 check: lint test build
 
 install: build
-	mkdir -p ~/.local/bin
+	mkdir -p ~/.local/bin ~/.agents/skills
 	ln -sf $(CURDIR)/bin/factory ~/.local/bin/factory
+	ln -sfn $(CURDIR)/.agents/skills/agent-factory ~/.agents/skills/agent-factory
 
 clean:
 	rm -rf bin internal/server/dist web/dist

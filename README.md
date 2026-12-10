@@ -10,6 +10,8 @@ factory doctor
 factory serve --port 4310
 ```
 
+`make install` installs both `~/.local/bin/factory` and the bundled `agent-factory` agent skill (`~/.agents/skills/agent-factory`), allowing any AI agent (`agy`, `grok`, etc.) to control the orchestrator in natural language.
+
 Add a task:
 
 ```sh
