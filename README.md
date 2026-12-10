@@ -101,7 +101,8 @@ factory add "Add dark mode toggle with persistent state" --repo ~/allprojects/my
 | Command | Description |
 | :--- | :--- |
 | `factory serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20]` | Start the orchestrator daemon, API, SSE stream, and embedded Web Board. |
-| `factory add "<goal>" --repo <path> [--title "..."] [--type auto\|web\|api\|cli] [--priority 1-5] [--builder <vendor>]` | Queue a new task card (via daemon API or direct SQLite fallback). |
+| `factory service [install\|uninstall\|start\|stop\|restart\|status\|logs]` | Manage the `systemd --user` background daemon (`~/.config/systemd/user/agent-factory.service`). |
+| `factory add "<goal>" --repo <path> [--title "..."] [--type auto\|web\|api\|cli] [--priority 1-5] [--builder <vendor>] [--depends-on id1,id2]` | Queue a new task card (optionally waiting for parent tasks to merge). |
 | `factory status` | Show live `agy` quota summary and all task statuses. |
 | `factory inspect <task-id>` | Print full task JSON, spec, run history, and verified evidence manifest. |
 | `factory watch [task-id] [--server http://127.0.0.1:4310]` | Stream formatted live agent activity (`[TOOL]`, `[OUT]`, `[ERR]`, `[DONE]`) via SSE, or read the latest offline `.jsonl` log. |
@@ -183,7 +184,7 @@ stages:
 ## Real Browser Proof Engine & Evidence Gate
 
 Stage 5 (`LIVE_PROOF`) combines two real Chromium layers:
-1. **Deterministic Proof Runner (`runners/playwright-proof.ts`)**: Boots your app on an isolated ephemeral port (`4400-4499`), records a `1280x720` `.webm` video (transcoded to H.264 `.mp4` via `ffmpeg`), captures desktop (`1280x720`) + mobile (`390x844`) PNGs, saves `trace.zip` and `console_errors.json`, and writes `evidence.json` with SHA-256 digests.
+1. **Deterministic Proof Runner (`runners/playwright-proof.ts`)**: For `web`, boots your app on an isolated ephemeral port (`4400-4499`), records a `1280x720` `.webm` video (transcoded to H.264 `.mp4` via `ffmpeg`), captures desktop (`1280x720`) + mobile (`390x844`) PNGs, saves `trace.zip` and `console_errors.json`, and writes `evidence.json` with SHA-256 digests. For `cli` and `api` tasks, captures real verification command outputs + live HTTP probe traces (`http_trace.json`) and renders a Chromium transcript proof PNG + `.mp4` video.
 2. **Exploratory QA (`agent-browser` CLI)**: The opposite-vendor Auditor inspects captured keyframe PNGs and can drive `agent-browser --executable-path /usr/sbin/chromium` interactively using compact accessibility refs (`@e1`, `@e2`).
 3. **Fail-Closed `ValidateEvidence`**: Refuses `HUMAN_GATE` promotion if `evidence.commit_sha != HEAD`, any file hash mismatches, `ffprobe` video duration `<= 0`, or browser console/5xx errors occurred.
 

@@ -111,8 +111,9 @@ func (o *Orchestrator) EvidenceDir(taskID string) string {
 	return filepath.Join(o.cfg.EvidenceRoot, taskID)
 }
 
-// Start runs the orchestrator loop until ctx is cancelled.
+// Start runs startup crash recovery and then the orchestrator loop until ctx is cancelled.
 func (o *Orchestrator) Start(ctx context.Context) {
+	o.ReconcileOnStart()
 	ticker := time.NewTicker(o.cfg.PollInterval)
 	defer ticker.Stop()
 
@@ -124,6 +125,34 @@ func (o *Orchestrator) Start(ctx context.Context) {
 		case <-ticker.C:
 		case <-o.wakeCh:
 		}
+	}
+}
+
+// ReconcileOnStart recovers tasks left in mid-flight states after an unclean daemon restart.
+func (o *Orchestrator) ReconcileOnStart() {
+	midFlight, err := o.store.ListTasks(
+		store.StatusPlanning,
+		store.StatusBuilding,
+		store.StatusVerifying,
+		store.StatusStaticAudit,
+		store.StatusLiveProof,
+	)
+	if err != nil {
+		return
+	}
+	for _, t := range midFlight {
+		if t.WorktreePath != "" {
+			if _, statErr := os.Stat(t.WorktreePath); os.IsNotExist(statErr) {
+				prev := t.Status
+				t.WorktreePath = ""
+				_ = o.store.UpdateTask(t)
+				t.Status = store.StatusReady
+				_ = o.store.UpdateTask(t)
+				_ = o.store.AppendEvent(t.ID, "warn", string(store.StatusReady), fmt.Sprintf("Recovered after restart from %s: missing worktree reset to READY", prev), "{}")
+				continue
+			}
+		}
+		_ = o.store.AppendEvent(t.ID, "warn", string(t.Status), fmt.Sprintf("Daemon restarted while task was in %s; resuming", t.Status), "{}")
 	}
 }
 
@@ -161,8 +190,12 @@ func (o *Orchestrator) tick(ctx context.Context) {
 			break
 		}
 
-		// File-overlap check before picking up a READY card.
+		// Dependency & file-overlap checks before picking up a READY card.
 		if t.Status == store.StatusReady {
+			if okDeps, waitID := o.store.AreDependenciesMet(t); !okDeps {
+				_ = o.store.AppendEvent(t.ID, "info", string(t.Status), fmt.Sprintf("Waiting for parent task %s to merge", waitID), "{}")
+				continue
+			}
 			candFiles := parseStringSlice(t.OwnedFilesJSON)
 			if overlap, file := worktree.HasFileOverlap(activeFiles, candFiles); overlap {
 				_ = o.store.AppendEvent(t.ID, "info", string(t.Status), fmt.Sprintf("Waiting for file lock release on %s", file), "{}")
@@ -440,6 +473,14 @@ func (o *Orchestrator) runLiveProofStage(ctx context.Context, t *store.Task) {
 	}
 	t.HeadSHA = headSHA
 
+	var verifyOutcomes []proof.CommandOutcome
+	var verifySummary string
+	if t.ProjectType == store.ProjectCLI || t.ProjectType == store.ProjectAPI {
+		rep := proof.RunVerifyCommands(ctx, t.WorktreePath, spec.VerifyCommands)
+		verifyOutcomes = rep.Outcomes
+		verifySummary = rep.Summary
+	}
+
 	evDir := o.EvidenceDir(t.ID)
 	_, err = proof.RunLiveProof(ctx, proof.LiveProofOptions{
 		TaskID:             t.ID,
@@ -451,6 +492,8 @@ func (o *Orchestrator) runLiveProofStage(ctx context.Context, t *store.Task) {
 		RunnerScriptPath:   o.cfg.RunnerScript,
 		EvidenceDir:        evDir,
 		AcceptanceCriteria: spec.AcceptanceCriteria,
+		VerifySummary:      verifySummary,
+		VerifyOutcomes:     verifyOutcomes,
 		Ports:              o.ports,
 	})
 	if err != nil {

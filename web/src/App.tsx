@@ -34,6 +34,7 @@ export function App() {
   const [newRepo, setNewRepo] = useState("/home/danny/allprojects/");
   const [newType, setNewType] = useState("auto");
   const [newBuilder, setNewBuilder] = useState("agy");
+  const [newDependsOn, setNewDependsOn] = useState("");
 
   const refreshAll = async () => {
     void fetch("/api/tasks").then(async (r) => {
@@ -149,6 +150,7 @@ export function App() {
           repo_path: newRepo,
           project_type: newType,
           builder_agent: newBuilder,
+          depends_on: newDependsOn.split(",").map((s) => s.trim()).filter(Boolean),
           priority: 3
         })
       });
@@ -156,6 +158,7 @@ export function App() {
         setShowNew(false);
         setNewTitle("");
         setNewGoal("");
+        setNewDependsOn("");
         await refreshAll();
       } else {
         const err = await res.json();
@@ -250,6 +253,9 @@ export function App() {
                     </span>
                     <span className="badge">{t.builder_agent} -&gt; {t.auditor_agent}</span>
                     {t.fix_loops > 0 && <span className="badge">fix {t.fix_loops}/{t.max_fix_loops}</span>}
+                    {t.depends_on_json && t.depends_on_json !== "[]" && (
+                      <span className="badge">waits on {JSON.parse(t.depends_on_json).join(",")}</span>
+                    )}
                   </div>
                 </button>
               ))}
@@ -302,6 +308,10 @@ export function App() {
                 </select>
               </label>
             </div>
+            <label className="field">
+              Depends On (optional task IDs, comma-separated)
+              <input value={newDependsOn} onChange={(e) => setNewDependsOn(e.target.value)} placeholder="t-abcd1234" />
+            </label>
             <div className="actions-row" style={{ justifyContent: "flex-end" }}>
               <button type="button" className="btn" onClick={() => setShowNew(false)}>Cancel</button>
               <button type="submit" className="btn btn-primary" disabled={busyAction}>Create Card</button>

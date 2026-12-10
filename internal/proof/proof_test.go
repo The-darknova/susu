@@ -96,3 +96,32 @@ func TestValidateEvidenceFailClosed(t *testing.T) {
 		t.Fatalf("expected missing video to fail for web project")
 	}
 }
+
+func TestRunCLIProofWithPlaywrightTranscript(t *testing.T) {
+	runner := filepath.Join("..", "..", "runners", "playwright-proof.ts")
+	if _, err := os.Stat(runner); err != nil {
+		t.Skip("playwright runner not found relative to package")
+	}
+	evDir := t.TempDir()
+	manifest, err := RunLiveProof(context.Background(), LiveProofOptions{
+		TaskID:             "t-cli-proof",
+		ProjectType:        "cli",
+		CommitSHA:          "cafebabe1234",
+		RunnerScriptPath:   runner,
+		EvidenceDir:        evDir,
+		AcceptanceCriteria: []string{"CLI exits 0 and prints OK"},
+		VerifySummary:      "All 1 verify command(s) passed",
+		VerifyOutcomes: []CommandOutcome{
+			{Command: "echo OK", ExitCode: 0, DurationMS: 12, OutputTail: "OK"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunLiveProof cli failed: %v", err)
+	}
+	if len(manifest.Screenshots) == 0 || manifest.Video == nil || manifest.Video.DurationSec <= 0 {
+		t.Fatalf("expected screenshot + positive duration mp4 video for CLI proof, got %+v", manifest)
+	}
+	if _, err := ValidateEvidence(context.Background(), evDir, "cafebabe1234", "cli"); err != nil {
+		t.Fatalf("ValidateEvidence cli failed: %v", err)
+	}
+}

@@ -149,6 +149,7 @@ type createTaskBody struct {
 	Priority     int               `json:"priority"`
 	BuilderAgent store.AgentVendor `json:"builder_agent"`
 	MaxFixLoops  int               `json:"max_fix_loops"`
+	DependsOn    []string          `json:"depends_on"`
 }
 
 func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
@@ -169,6 +170,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		Priority:     body.Priority,
 		BuilderAgent: body.BuilderAgent,
 		MaxFixLoops:  body.MaxFixLoops,
+		DependsOn:    body.DependsOn,
 	})
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)

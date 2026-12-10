@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -42,11 +43,43 @@ func Open(dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := ensureTaskColumns(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate task columns: %w", err)
+	}
 
 	return &Store{
 		db:   db,
 		subs: make(map[uint64]chan Event),
 	}, nil
+}
+
+func ensureTaskColumns(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(tasks)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	hasDependsOn := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull int
+		var dflt sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == "depends_on_json" {
+			hasDependsOn = true
+		}
+	}
+	if !hasDependsOn {
+		if _, err := db.Exec(`ALTER TABLE tasks ADD COLUMN depends_on_json TEXT NOT NULL DEFAULT '[]'`); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 // Close closes the underlying SQLite connection and subscriber channels.
@@ -128,6 +161,15 @@ func (s *Store) CreateTask(in CreateTaskInput) (*Task, error) {
 		maxLoops = 2
 	}
 
+	depsClean := make([]string, 0, len(in.DependsOn))
+	for _, d := range in.DependsOn {
+		d = strings.TrimSpace(d)
+		if d != "" {
+			depsClean = append(depsClean, d)
+		}
+	}
+	depsJSONBytes, _ := json.Marshal(depsClean)
+
 	now := time.Now().UTC()
 	t := &Task{
 		ID:             newTaskID(),
@@ -141,6 +183,7 @@ func (s *Store) CreateTask(in CreateTaskInput) (*Task, error) {
 		AuditorAgent:   auditor,
 		SpecJSON:       "{}",
 		OwnedFilesJSON: "[]",
+		DependsOnJSON:  string(depsJSONBytes),
 		MaxFixLoops:    maxLoops,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -150,13 +193,13 @@ func (s *Store) CreateTask(in CreateTaskInput) (*Task, error) {
 		INSERT INTO tasks (
 			id, title, goal, repo_path, project_type, status, priority,
 			branch_name, worktree_path, base_branch, head_sha,
-			builder_agent, auditor_agent, spec_json, owned_files_json,
+			builder_agent, auditor_agent, spec_json, owned_files_json, depends_on_json,
 			fix_loops, max_fix_loops, last_failure_hash, last_error,
 			pr_url, human_note, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, t.Title, t.Goal, t.RepoPath, string(t.ProjectType), string(t.Status), t.Priority,
 		t.BranchName, t.WorktreePath, t.BaseBranch, t.HeadSHA,
-		string(t.BuilderAgent), string(t.AuditorAgent), t.SpecJSON, t.OwnedFilesJSON,
+		string(t.BuilderAgent), string(t.AuditorAgent), t.SpecJSON, t.OwnedFilesJSON, t.DependsOnJSON,
 		t.FixLoops, t.MaxFixLoops, t.LastFailureHash, t.LastError,
 		t.PRURL, t.HumanNote, t.CreatedAt, t.UpdatedAt,
 	)
@@ -189,7 +232,7 @@ func (s *Store) GetTask(id string) (*Task, error) {
 	row := s.db.QueryRow(`
 		SELECT id, title, goal, repo_path, project_type, status, priority,
 		       branch_name, worktree_path, base_branch, head_sha,
-		       builder_agent, auditor_agent, spec_json, owned_files_json,
+		       builder_agent, auditor_agent, spec_json, owned_files_json, depends_on_json,
 		       fix_loops, max_fix_loops, last_failure_hash, last_error,
 		       pr_url, human_note, created_at, updated_at
 		FROM tasks WHERE id = ?`, id)
@@ -201,7 +244,7 @@ func (s *Store) ListTasks(statuses ...TaskStatus) ([]*Task, error) {
 	query := `
 		SELECT id, title, goal, repo_path, project_type, status, priority,
 		       branch_name, worktree_path, base_branch, head_sha,
-		       builder_agent, auditor_agent, spec_json, owned_files_json,
+		       builder_agent, auditor_agent, spec_json, owned_files_json, depends_on_json,
 		       fix_loops, max_fix_loops, last_failure_hash, last_error,
 		       pr_url, human_note, created_at, updated_at
 		FROM tasks`
@@ -243,7 +286,7 @@ func scanTask(r rowScanner) (*Task, error) {
 	err := r.Scan(
 		&t.ID, &t.Title, &t.Goal, &t.RepoPath, &pt, &st, &t.Priority,
 		&t.BranchName, &t.WorktreePath, &t.BaseBranch, &t.HeadSHA,
-		&ba, &aa, &t.SpecJSON, &t.OwnedFilesJSON,
+		&ba, &aa, &t.SpecJSON, &t.OwnedFilesJSON, &t.DependsOnJSON,
 		&t.FixLoops, &t.MaxFixLoops, &t.LastFailureHash, &t.LastError,
 		&t.PRURL, &t.HumanNote, &t.CreatedAt, &t.UpdatedAt,
 	)
@@ -264,13 +307,13 @@ func (s *Store) UpdateTask(t *Task) error {
 		UPDATE tasks SET
 			title = ?, goal = ?, repo_path = ?, project_type = ?, status = ?, priority = ?,
 			branch_name = ?, worktree_path = ?, base_branch = ?, head_sha = ?,
-			builder_agent = ?, auditor_agent = ?, spec_json = ?, owned_files_json = ?,
+			builder_agent = ?, auditor_agent = ?, spec_json = ?, owned_files_json = ?, depends_on_json = ?,
 			fix_loops = ?, max_fix_loops = ?, last_failure_hash = ?, last_error = ?,
 			pr_url = ?, human_note = ?, updated_at = ?
 		WHERE id = ?`,
 		t.Title, t.Goal, t.RepoPath, string(t.ProjectType), string(t.Status), t.Priority,
 		t.BranchName, t.WorktreePath, t.BaseBranch, t.HeadSHA,
-		string(t.BuilderAgent), string(t.AuditorAgent), t.SpecJSON, t.OwnedFilesJSON,
+		string(t.BuilderAgent), string(t.AuditorAgent), t.SpecJSON, t.OwnedFilesJSON, t.DependsOnJSON,
 		t.FixLoops, t.MaxFixLoops, t.LastFailureHash, t.LastError,
 		t.PRURL, t.HumanNote, t.UpdatedAt, t.ID,
 	)
@@ -278,6 +321,28 @@ func (s *Store) UpdateTask(t *Task) error {
 		return fmt.Errorf("update task %s: %w", t.ID, err)
 	}
 	return nil
+}
+
+// AreDependenciesMet checks that every parent task ID in depends_on_json is MERGED.
+func (s *Store) AreDependenciesMet(t *Task) (bool, string) {
+	if t.DependsOnJSON == "" || t.DependsOnJSON == "[]" {
+		return true, ""
+	}
+	var deps []string
+	if err := json.Unmarshal([]byte(t.DependsOnJSON), &deps); err != nil || len(deps) == 0 {
+		return true, ""
+	}
+	for _, depID := range deps {
+		depID = strings.TrimSpace(depID)
+		if depID == "" || depID == t.ID {
+			continue
+		}
+		parent, err := s.GetTask(depID)
+		if err != nil || parent.Status != StatusMerged {
+			return false, depID
+		}
+	}
+	return true, ""
 }
 
 // Transition validates and records a status transition with an audit event.

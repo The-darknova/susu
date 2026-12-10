@@ -54,6 +54,7 @@ type Task struct {
 	AuditorAgent    AgentVendor `json:"auditor_agent"`
 	SpecJSON        string      `json:"spec_json"`
 	OwnedFilesJSON  string      `json:"owned_files_json"`
+	DependsOnJSON   string      `json:"depends_on_json"`
 	FixLoops        int         `json:"fix_loops"`
 	MaxFixLoops     int         `json:"max_fix_loops"`
 	LastFailureHash string      `json:"last_failure_hash"`
@@ -107,4 +108,5 @@ type CreateTaskInput struct {
 	Priority     int
 	BuilderAgent AgentVendor
 	MaxFixLoops  int
+	DependsOn    []string
 }

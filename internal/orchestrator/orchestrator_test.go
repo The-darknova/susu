@@ -59,3 +59,38 @@ func TestRejectRetryAbort(t *testing.T) {
 		t.Fatalf("expected CANCELLED on abort, got %v (err=%v)", aborted, err)
 	}
 }
+
+func TestReconcileOnStartResetsMissingWorktree(t *testing.T) {
+	s, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	tmp := t.TempDir()
+	orch := New(s, Config{
+		ConfigPath:    filepath.Join(tmp, "stages.yaml"),
+		WorktreesRoot: filepath.Join(tmp, "wt"),
+		EvidenceRoot:  filepath.Join(tmp, "ev"),
+		LogsRoot:      filepath.Join(tmp, "logs"),
+	})
+
+	task, err := s.CreateTask(store.CreateTaskInput{Title: "Crash recovery", Goal: "Test", RepoPath: tmp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Status = store.StatusBuilding
+	task.WorktreePath = filepath.Join(tmp, "deleted-worktree")
+	if err := s.UpdateTask(task); err != nil {
+		t.Fatal(err)
+	}
+
+	orch.ReconcileOnStart()
+	got, err := s.GetTask(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != store.StatusReady || got.WorktreePath != "" {
+		t.Fatalf("expected READY with cleared WorktreePath after missing worktree reconciliation, got status=%s wt=%q", got.Status, got.WorktreePath)
+	}
+}

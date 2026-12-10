@@ -27,6 +27,7 @@ export interface Task {
   auditor_agent: string;
   spec_json: string;
   owned_files_json: string;
+  depends_on_json?: string;
   fix_loops: number;
   max_fix_loops: number;
   last_error: string;

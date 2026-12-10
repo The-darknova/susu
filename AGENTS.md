@@ -10,7 +10,7 @@ Single source of truth for AI agents and human contributors working in `agent-fa
 
 | Path | Responsibility |
 | :--- | :--- |
-| `cmd/factory/` | CLI entrypoint (`serve`, `add`, `status`, `inspect`, `watch`, `attach`, `approve`, `reject`, `pause`, `resume`, `config`, `doctor`) |
+| `cmd/factory/` | CLI entrypoint (`serve`, `add`, `status`, `inspect`, `watch`, `attach`, `approve`, `reject`, `pause`, `resume`, `config`, `service`, `doctor`) |
 | `.agents/skills/agent-factory/` | Bundled agent control skill symlinked into `~/.agents/skills/agent-factory` by `make install` |
 | `internal/store/` | SQLite persistence (WAL mode), task state machine, run logs, evidence records, SSE pub/sub |
 | `internal/worktree/` | Isolated Git worktree lifecycle (`~/.local/share/agent-factory/worktrees/`), file-overlap locks, `gh pr create` |

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 	auditor_agent TEXT NOT NULL DEFAULT 'grok',
 	spec_json TEXT NOT NULL DEFAULT '{}',
 	owned_files_json TEXT NOT NULL DEFAULT '[]',
+	depends_on_json TEXT NOT NULL DEFAULT '[]',
 	fix_loops INTEGER NOT NULL DEFAULT 0,
 	max_fix_loops INTEGER NOT NULL DEFAULT 2,
 	last_failure_hash TEXT NOT NULL DEFAULT '',

@@ -62,6 +62,8 @@ func main() {
 		err = cmdPauseResume(args, false)
 	case "config":
 		err = cmdConfig(args)
+	case "service":
+		err = cmdService(args)
 	case "doctor":
 		err = cmdDoctor()
 	case "-h", "--help", "help":
@@ -84,7 +86,7 @@ func printUsage() {
 
 Usage:
   factory serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20]
-  factory add "<goal>" --repo <path> [--title "..."] [--type auto|web|api|cli] [--priority 3] [--builder agy|grok]
+  factory add "<goal>" --repo <path> [--title "..."] [--type auto|web|api|cli] [--priority 3] [--builder <vendor>] [--depends-on id1,id2]
   factory status
   factory inspect <task-id>
   factory watch [task-id] [--server http://127.0.0.1:4310]
@@ -95,6 +97,7 @@ Usage:
   factory abort <task-id>
   factory pause | resume
   factory config [show|init] [--config <path>] [--repo <path>]
+  factory service [install|uninstall|start|stop|restart|status|logs]
   factory doctor
 `)
 }
@@ -175,7 +178,8 @@ func cmdAdd(args []string) error {
 	title := fs.String("title", "", "Optional short card title")
 	ptype := fs.String("type", "auto", "Project type: auto|web|api|cli")
 	priority := fs.Int("priority", 3, "Priority 1-5")
-	builder := fs.String("builder", "agy", "Primary builder: agy|grok")
+	builder := fs.String("builder", "agy", "Primary builder vendor")
+	dependsOn := fs.String("depends-on", "", "Comma-separated parent task IDs that must merge first")
 	serverURL := fs.String("server", "http://127.0.0.1:4310", "Running daemon URL")
 	dbPath := fs.String("db", defaultDBPath(), "Fallback SQLite path if daemon is offline")
 	_ = fs.Parse(args)
@@ -189,6 +193,14 @@ func cmdAdd(args []string) error {
 		return err
 	}
 
+	var deps []string
+	for _, d := range strings.Split(*dependsOn, ",") {
+		d = strings.TrimSpace(d)
+		if d != "" {
+			deps = append(deps, d)
+		}
+	}
+
 	payload := map[string]any{
 		"title":         *title,
 		"goal":          goal,
@@ -196,6 +208,7 @@ func cmdAdd(args []string) error {
 		"project_type":  *ptype,
 		"priority":      *priority,
 		"builder_agent": *builder,
+		"depends_on":    deps,
 	}
 	var respTask store.Task
 	if err := postJSON(*serverURL+"/api/tasks", payload, &respTask); err == nil {
@@ -216,6 +229,7 @@ func cmdAdd(args []string) error {
 		ProjectType:  store.ProjectType(*ptype),
 		Priority:     *priority,
 		BuilderAgent: store.AgentVendor(*builder),
+		DependsOn:    deps,
 	})
 	if err != nil {
 		return err
@@ -663,6 +677,112 @@ func cmdAttach(args []string) error {
 	sh.Stdout = os.Stdout
 	sh.Stderr = os.Stderr
 	return sh.Run()
+}
+
+func cmdService(args []string) error {
+	action := "status"
+	rest := args
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action = args[0]
+		rest = args[1:]
+	}
+
+	fs := flag.NewFlagSet("service", flag.ExitOnError)
+	port := fs.Int("port", 4310, "Daemon port for systemd service")
+	_ = fs.Parse(rest)
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	unitDir := filepath.Join(home, ".config", "systemd", "user")
+	unitPath := filepath.Join(unitDir, "agent-factory.service")
+	const unitName = "agent-factory.service"
+
+	switch action {
+	case "install":
+		if err := os.MkdirAll(unitDir, 0o755); err != nil {
+			return err
+		}
+		pathEnv := strings.Join([]string{
+			filepath.Join(home, ".local", "bin"),
+			filepath.Join(home, ".local", "share", "mise", "shims"),
+			filepath.Join(home, "go", "bin"),
+			filepath.Join(home, ".cargo", "bin"),
+			"/usr/local/sbin",
+			"/usr/local/bin",
+			"/usr/sbin",
+			"/usr/bin",
+			"/sbin",
+			"/bin",
+		}, ":")
+
+		unit := fmt.Sprintf(`[Unit]
+Description=Agent Factory Autonomous Orchestrator
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%s/.local/bin/factory serve --port %d
+Restart=on-failure
+RestartSec=3
+Environment="HOME=%s"
+Environment="PATH=%s"
+
+[Install]
+WantedBy=default.target
+`, home, *port, home, pathEnv)
+
+		if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
+			return err
+		}
+		fmt.Printf("Installed unit: %s\n", unitPath)
+		if err := runSystemctl("daemon-reload"); err != nil {
+			return err
+		}
+		return runSystemctl("enable", "--now", unitName)
+
+	case "uninstall":
+		_ = runSystemctl("disable", "--now", unitName)
+		if err := os.Remove(unitPath); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		_ = runSystemctl("daemon-reload")
+		fmt.Printf("Removed unit: %s\n", unitPath)
+		return nil
+
+	case "start", "stop", "restart":
+		return runSystemctl(action, unitName)
+
+	case "status":
+		cmd := exec.Command("systemctl", "--user", "status", unitName, "--no-pager")
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		err := cmd.Run()
+		if err != nil {
+			fmt.Printf("(unit file: %s)\n", unitPath)
+		}
+		return nil
+
+	case "logs":
+		cmd := exec.Command("journalctl", "--user", "-u", unitName, "-n", "80", "--no-pager")
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+
+	default:
+		return fmt.Errorf("unknown service action %q (expected install|uninstall|start|stop|restart|status|logs)", action)
+	}
+}
+
+func runSystemctl(args ...string) error {
+	full := append([]string{"--user"}, args...)
+	cmd := exec.Command("systemctl", full...)
+	out, err := cmd.CombinedOutput()
+	if len(out) > 0 {
+		fmt.Print(string(out))
+	}
+	return err
 }
 
 func getJSON(url string, out any) error {
