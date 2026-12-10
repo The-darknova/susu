@@ -86,6 +86,12 @@ export interface StageRule {
   cross_lab_fallback?: StageTarget;
 }
 
+export interface VendorSpec {
+  bin: string;
+  default_model?: string;
+  schema_mode?: string;
+}
+
 export interface StagesConfigResponse {
   path: string;
   config: {
@@ -94,6 +100,7 @@ export interface StagesConfigResponse {
       max_concurrency: number;
       max_fix_loops: number;
     };
+    vendors?: Record<string, VendorSpec>;
     stages: Record<string, StageRule>;
   };
 }

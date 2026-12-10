@@ -18,8 +18,8 @@ import (
 	"github.com/danny/agent-factory/internal/store"
 )
 
-// Run executes either agy or grok headlessly with structured JSON schema output,
-// NDJSON streaming, and an activity-based idle watchdog.
+// Run executes any configured CLI coding agent headlessly with structured JSON schema output,
+// NDJSON/plain streaming, and an activity-based idle watchdog.
 func Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	if req.LogDir == "" {
 		home, _ := os.UserHomeDir()
@@ -62,43 +62,9 @@ func Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		parsedIdle = 4 * time.Minute
 	}
 
-	var cmd *exec.Cmd
-	switch req.Vendor {
-	case store.AgentAgy:
-		args := []string{
-			"-p", req.Prompt,
-			"--model", req.Model,
-			"--output-format", "stream-json",
-			"--print-timeout", timeoutDur,
-			"--sandbox",
-			"--dangerously-skip-permissions",
-		}
-		if schemaPath != "" {
-			args = append(args, "--json-schema", schemaPath)
-		}
-		cmd = exec.Command("agy", args...)
-		cmd.Dir = req.WorkDir
-	case store.AgentGrok:
-		maxTurns := req.MaxTurns
-		if maxTurns <= 0 {
-			maxTurns = 20
-		}
-		args := []string{
-			"-p", req.Prompt,
-			"-m", req.Model,
-			"--output-format", "stream-json",
-			"--max-turns", fmt.Sprintf("%d", maxTurns),
-			"--sandbox", "enabled",
-			"--always-approve",
-			"--cwd", req.WorkDir,
-		}
-		if req.SchemaJSON != "" {
-			args = append(args, "--json-schema", req.SchemaJSON)
-		}
-		cmd = exec.Command("grok", args...)
-		cmd.Dir = req.WorkDir
-	default:
-		return nil, fmt.Errorf("unsupported vendor: %s", req.Vendor)
+	cmd, err := BuildVendorCommand(req, schemaPath)
+	if err != nil {
+		return nil, err
 	}
 
 	logFile, err := os.Create(logPath)
@@ -128,6 +94,90 @@ func Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		return res, fmt.Errorf("%s returned no valid structured JSON payload (log: %s)", req.Vendor, logPath)
 	}
 	return res, nil
+}
+
+// BuildVendorCommand constructs an exec.Cmd from either a configured VendorBin/VendorArgs template
+// or built-in defaults for agy/grok.
+func BuildVendorCommand(req RunRequest, schemaPath string) (*exec.Cmd, error) {
+	timeoutDur := req.TimeoutDuration
+	if timeoutDur == "" {
+		timeoutDur = "20m"
+	}
+	maxTurns := req.MaxTurns
+	if maxTurns <= 0 {
+		maxTurns = 20
+	}
+
+	bin := strings.TrimSpace(req.VendorBin)
+	argTemplates := req.VendorArgs
+	schemaFlag := strings.TrimSpace(req.SchemaFlag)
+	schemaMode := strings.ToLower(strings.TrimSpace(req.SchemaMode))
+
+	if bin == "" {
+		switch req.Vendor {
+		case store.AgentAgy:
+			bin = "agy"
+			argTemplates = []string{"-p", "{PROMPT}", "--model", "{MODEL}", "--output-format", "stream-json", "--print-timeout", "{TIMEOUT}", "--sandbox", "--dangerously-skip-permissions"}
+			schemaFlag = "--json-schema"
+			schemaMode = "file"
+		case store.AgentGrok:
+			bin = "grok"
+			argTemplates = []string{"-p", "{PROMPT}", "-m", "{MODEL}", "--output-format", "stream-json", "--max-turns", "{MAX_TURNS}", "--sandbox", "enabled", "--always-approve", "--cwd", "{WORKDIR}"}
+			schemaFlag = "--json-schema"
+			schemaMode = "inline"
+		default:
+			return nil, fmt.Errorf("vendor %q has no bin template configured in stages.yaml", req.Vendor)
+		}
+	}
+	if schemaMode == "" {
+		if schemaFlag != "" {
+			schemaMode = "inline"
+		} else {
+			schemaMode = "prompt"
+		}
+	}
+
+	prompt := req.Prompt
+	if strings.TrimSpace(req.SchemaJSON) != "" && (schemaMode == "prompt" || schemaFlag == "") {
+		prompt = prompt + "\n\nCRITICAL OUTPUT FORMAT:\nReturn ONLY a single valid JSON object (wrapped in ```json ... ``` or raw JSON) strictly conforming to this JSON Schema:\n" + req.SchemaJSON
+	}
+
+	replacer := strings.NewReplacer(
+		"{PROMPT}", prompt,
+		"{MODEL}", req.Model,
+		"{WORKDIR}", req.WorkDir,
+		"{MAX_TURNS}", fmt.Sprintf("%d", maxTurns),
+		"{TIMEOUT}", timeoutDur,
+		"{SCHEMA_FILE}", schemaPath,
+		"{SCHEMA_JSON}", req.SchemaJSON,
+	)
+
+	args := make([]string, 0, len(argTemplates)+2)
+	for _, tmpl := range argTemplates {
+		args = append(args, replacer.Replace(tmpl))
+	}
+
+	if strings.TrimSpace(req.SchemaJSON) != "" && schemaFlag != "" {
+		switch schemaMode {
+		case "file":
+			if schemaPath != "" {
+				args = append(args, schemaFlag, schemaPath)
+			}
+		case "inline":
+			args = append(args, schemaFlag, req.SchemaJSON)
+		}
+	}
+
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = req.WorkDir
+	if len(req.VendorEnv) > 0 {
+		env := os.Environ()
+		for k, v := range req.VendorEnv {
+			env = append(env, k+"="+v)
+		}
+		cmd.Env = env
+	}
+	return cmd, nil
 }
 
 // execWithWatchdog runs cmd in its own process group, killing the group on hard timeout,
@@ -232,7 +282,7 @@ func execWithWatchdog(ctx context.Context, cmd *exec.Cmd, hardTimeout, idleTimeo
 	return lines, exitCode, elapsedMS, idleFlag.Load(), waitErr
 }
 
-// ExtractResultJSON parses NDJSON stream-json events from agy or grok to find the final structured JSON output.
+// ExtractResultJSON parses NDJSON stream-json events or plain/fenced JSON from any CLI agent.
 func ExtractResultJSON(lines []string) string {
 	// Walk backwards so the final result message wins.
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -264,7 +314,7 @@ func ExtractResultJSON(lines []string) string {
 			}
 		}
 
-		// Pattern 3: assistant message content blocks or direct JSON payload matching our domain schemas.
+		// Pattern 3: direct JSON payload matching our domain schemas.
 		if _, hasVerdict := obj["verdict"]; hasVerdict {
 			return line
 		}

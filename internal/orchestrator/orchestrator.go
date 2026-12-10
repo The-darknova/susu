@@ -574,7 +574,7 @@ func (o *Orchestrator) blockTask(t *store.Task, stage, reason string) {
 }
 
 func (o *Orchestrator) invokeAgentWithFallback(ctx context.Context, t *store.Task, stageKey, stageLabel string, cfg quota.StagesConfig, plan quota.RoutePlan, workDir, prompt, schema string) (*adapters.RunResult, quota.RoutePlan, error) {
-	res, err := o.invokeAgent(ctx, t, stageLabel, plan, workDir, prompt, schema)
+	res, err := o.invokeAgent(ctx, t, stageLabel, cfg, plan, workDir, prompt, schema)
 	if err == nil || plan.UsedFallback {
 		return res, plan, err
 	}
@@ -583,20 +583,29 @@ func (o *Orchestrator) invokeAgentWithFallback(ctx context.Context, t *store.Tas
 		return res, plan, err
 	}
 	_ = o.store.AppendEvent(t.ID, "warn", stageLabel, fmt.Sprintf("Primary %s/%s failed (%v); switching to fallback %s/%s", plan.Vendor, plan.Model, truncate(err.Error(), 120), fb.Vendor, fb.Model), "{}")
-	res2, err2 := o.invokeAgent(ctx, t, stageLabel, fb, workDir, prompt, schema)
+	res2, err2 := o.invokeAgent(ctx, t, stageLabel, cfg, fb, workDir, prompt, schema)
 	return res2, fb, err2
 }
 
-func (o *Orchestrator) invokeAgent(ctx context.Context, t *store.Task, stage string, plan quota.RoutePlan, workDir, prompt, schema string) (*adapters.RunResult, error) {
+func (o *Orchestrator) invokeAgent(ctx context.Context, t *store.Task, stage string, cfg quota.StagesConfig, plan quota.RoutePlan, workDir, prompt, schema string) (*adapters.RunResult, error) {
+	vSpec, ok := cfg.Vendors[string(plan.Vendor)]
+	if !ok {
+		vSpec = quota.DefaultVendors()[string(plan.Vendor)]
+	}
 	_ = o.store.AppendEvent(t.ID, "info", stage, fmt.Sprintf("Starting %s (%s) - %s", plan.Vendor, plan.Model, plan.Reason), "{}")
 	res, err := adapters.Run(ctx, adapters.RunRequest{
-		TaskID:          t.ID,
-		Stage:           stage,
-		Vendor:          plan.Vendor,
-		Model:           plan.Model,
-		WorkDir:         workDir,
-		Prompt:          prompt,
-		SchemaJSON:      schema,
+		TaskID:              t.ID,
+		Stage:               stage,
+		Vendor:              plan.Vendor,
+		VendorBin:           vSpec.Bin,
+		VendorArgs:          vSpec.Args,
+		SchemaFlag:          vSpec.SchemaFlag,
+		SchemaMode:          vSpec.SchemaMode,
+		VendorEnv:           vSpec.Env,
+		Model:               plan.Model,
+		WorkDir:             workDir,
+		Prompt:              prompt,
+		SchemaJSON:          schema,
 		MaxTurns:            plan.MaxTurns,
 		TimeoutDuration:     plan.TimeoutDuration,
 		IdleTimeoutDuration: plan.IdleTimeoutDuration,

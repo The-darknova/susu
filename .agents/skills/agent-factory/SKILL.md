@@ -58,9 +58,10 @@ Routing hot-reloads before every stage without restarting `factory serve`:
 - **Per-repo override**: `<repo>/.factory/stages.yaml`
 
 Editable keys per stage (`planning`, `building`, `static_audit`, `live_proof`):
-- `primary` / `fallback` / `cross_lab_fallback`: `{ vendor: agy|grok, model: <id>, max_turns: <N>, timeout: <dur>, idle_timeout: <dur> }`
+- `primary` / `fallback` / `cross_lab_fallback`: `{ vendor: <any-vendor>, model: <id>, max_turns: <N>, timeout: <dur>, idle_timeout: <dur> }`
 - `enforce_cross_lab: true|false`
 - `quota`: `{ min_agy_pct: 20, max_concurrency: 2, max_fix_loops: 2 }`
+- `vendors`: built-in presets for `agy`, `grok`, `claude`, `codex`, `pi`, `omp`, `opencode`, plus any custom CLI (`bin`, `args` with `{PROMPT}`, `{MODEL}`, `{WORKDIR}`, `{MAX_TURNS}`, `{TIMEOUT}`, `schema_mode: file|inline|prompt`, `schema_flag`, `default_model`).
 
 After editing YAML, verify with `factory config show [--repo <path>]`.
 

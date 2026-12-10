@@ -96,6 +96,34 @@ stages:
 		t.Fatalf("expected planning stage to preserve global default, got %+v", eff.Stages["planning"].Primary)
 	}
 
+	// Custom vendor override test
+	customRepo := filepath.Join(tmp, "custom-repo")
+	if err := os.MkdirAll(filepath.Join(customRepo, ".factory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	customYAML := `
+vendors:
+  myagent:
+    bin: my-cli
+    args: ["-p", "{PROMPT}", "--model", "{MODEL}"]
+    schema_mode: prompt
+stages:
+  building:
+    primary:
+      vendor: myagent
+      model: v2
+`
+	if err := os.WriteFile(filepath.Join(customRepo, ".factory", "stages.yaml"), []byte(customYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	customEff, err := LoadEffectiveConfig(globalCfg, customRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if customEff.Vendors["myagent"].Bin != "my-cli" || customEff.Vendors["pi"].Bin != "pi" {
+		t.Fatalf("expected custom vendor + default presets, got %+v", customEff.Vendors)
+	}
+
 	r := NewRouter(20)
 	primary := r.SelectForStage("planning", eff, Snapshot{GeminiFiveHour: 90, GeminiWeekly: 90}, "", "")
 	if primary.Vendor != store.AgentAgy || primary.UsedFallback {

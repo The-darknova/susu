@@ -48,11 +48,26 @@ func (r *Router) SelectForStage(stage string, cfg StagesConfig, snap Snapshot, a
 	usedFallback := false
 	reason := fmt.Sprintf("configured %s primary (%s/%s)", key, target.Vendor, target.Model)
 
-	// Honor explicit builder preference when it selects the configured fallback vendor (e.g., --builder grok).
-	if key == "building" && preferredBuilder != "" && preferredBuilder != target.Vendor && rule.Fallback.Vendor == preferredBuilder {
-		target = rule.Fallback
-		usedFallback = true
-		reason = fmt.Sprintf("task configured for %s builder", preferredBuilder)
+	// Honor explicit builder preference when the user picks a configured vendor (e.g., --builder claude|pi|omp|grok).
+	if key == "building" && preferredBuilder != "" && preferredBuilder != target.Vendor {
+		if rule.Fallback.Vendor == preferredBuilder {
+			target = rule.Fallback
+			usedFallback = true
+			reason = fmt.Sprintf("task configured for %s builder", preferredBuilder)
+		} else if vs, ok := cfg.Vendors[string(preferredBuilder)]; ok && vs.Bin != "" {
+			model := vs.DefaultModel
+			if model == "" {
+				model = "default"
+			}
+			target = StageTarget{
+				Vendor:      preferredBuilder,
+				Model:       model,
+				MaxTurns:    rule.Primary.MaxTurns,
+				Timeout:     rule.Primary.Timeout,
+				IdleTimeout: rule.Primary.IdleTimeout,
+			}
+			reason = fmt.Sprintf("task configured for %s/%s builder", preferredBuilder, model)
+		}
 	}
 
 	// Enforce cross-lab verification: auditor cannot share the same vendor as actualBuilder.

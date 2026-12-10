@@ -42,18 +42,23 @@ type AuditVerdict struct {
 
 // RunRequest configures a single headless agent invocation.
 type RunRequest struct {
-	TaskID          string
-	Stage           string
-	Vendor          store.AgentVendor
-	Model           string
-	WorkDir         string
-	Prompt          string
-	SchemaJSON      string
+	TaskID              string
+	Stage               string
+	Vendor              store.AgentVendor
+	VendorBin           string
+	VendorArgs          []string
+	SchemaFlag          string
+	SchemaMode          string
+	VendorEnv           map[string]string
+	Model               string
+	WorkDir             string
+	Prompt              string
+	SchemaJSON          string
 	MaxTurns            int
 	TimeoutDuration     string
 	IdleTimeoutDuration string
 	LogDir              string
-	OnLine          func(line string)
+	OnLine              func(line string)
 }
 
 // RunResult captures the raw and parsed result of a headless agent run.

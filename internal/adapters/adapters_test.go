@@ -63,3 +63,68 @@ func TestWatchdogAllowsActiveProcess(t *testing.T) {
 		t.Fatalf("expected 4 tick lines, got %d", len(lines))
 	}
 }
+
+func TestBuildVendorCommandModes(t *testing.T) {
+	// File mode
+	cmdFile, err := BuildVendorCommand(RunRequest{
+		Vendor:     "agy",
+		VendorBin:  "agy",
+		VendorArgs: []string{"-p", "{PROMPT}", "--model", "{MODEL}"},
+		SchemaFlag: "--json-schema",
+		SchemaMode: "file",
+		Model:      "gemini-4-neon",
+		Prompt:     "hello",
+		SchemaJSON: `{"type":"object"}`,
+	}, "/tmp/s.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmdFile.Args[len(cmdFile.Args)-2] != "--json-schema" || cmdFile.Args[len(cmdFile.Args)-1] != "/tmp/s.json" {
+		t.Fatalf("expected file schema flag at end, got %v", cmdFile.Args)
+	}
+
+	// Prompt mode (e.g. pi / omp / codex)
+	cmdPrompt, err := BuildVendorCommand(RunRequest{
+		Vendor:     "pi",
+		VendorBin:  "pi",
+		VendorArgs: []string{"-p", "{PROMPT}", "--model", "{MODEL}"},
+		SchemaMode: "prompt",
+		Model:      "sonnet",
+		Prompt:     "build feature",
+		SchemaJSON: `{"type":"object"}`,
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cmdPrompt.Args) != 5 || cmdPrompt.Args[1] == "build feature" {
+		t.Fatalf("expected prompt mode to append JSON schema instructions into prompt, got %v", cmdPrompt.Args)
+	}
+}
+
+func TestRunCustomVendorEndToEnd(t *testing.T) {
+	tmp := t.TempDir()
+	res, err := Run(context.Background(), RunRequest{
+		TaskID:              "t-custom",
+		Stage:               "BUILDING",
+		Vendor:              "custom-cli",
+		VendorBin:           "bash",
+		VendorArgs:          []string{"-c", `printf 'ok\n{"commit_message":"feat: custom","changed_files":["a.go"],"summary":"done","e2e_test_path":"","notes":""}\n'`},
+		SchemaMode:          "prompt",
+		WorkDir:             tmp,
+		Prompt:              "hi",
+		SchemaJSON:          `{"type":"object"}`,
+		LogDir:              tmp,
+		TimeoutDuration:     "5s",
+		IdleTimeoutDuration: "2s",
+	})
+	if err != nil {
+		t.Fatalf("custom vendor Run failed: %v", err)
+	}
+	var b BuildReport
+	if err := json.Unmarshal([]byte(res.ResultJSON), &b); err != nil {
+		t.Fatalf("unmarshal custom vendor output: %v (raw=%s)", err, res.ResultJSON)
+	}
+	if b.CommitMessage != "feat: custom" {
+		t.Fatalf("unexpected commit message: %s", b.CommitMessage)
+	}
+}

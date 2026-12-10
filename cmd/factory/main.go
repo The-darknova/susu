@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -363,7 +364,27 @@ func cmdPauseResume(args []string, pause bool) error {
 }
 
 func cmdDoctor() error {
-	bins := []string{"agy", "grok", "agent-browser", "chromium", "ffmpeg", "ffprobe", "gh", "git", "bun"}
+	cfg, _ := quota.LoadEffectiveConfig(quota.DefaultConfigPath(), "")
+	seen := map[string]bool{}
+	var vendorBins []string
+	for _, stage := range []string{"planning", "building", "static_audit", "live_proof"} {
+		r := cfg.Stages[stage]
+		for _, v := range []store.AgentVendor{r.Primary.Vendor, r.Fallback.Vendor, r.CrossLabFallback.Vendor} {
+			if v == "" {
+				continue
+			}
+			bin := string(v)
+			if spec, ok := cfg.Vendors[bin]; ok && spec.Bin != "" {
+				bin = spec.Bin
+			}
+			if !seen[bin] {
+				seen[bin] = true
+				vendorBins = append(vendorBins, bin)
+			}
+		}
+	}
+
+	bins := append(vendorBins, "agent-browser", "chromium", "ffmpeg", "ffprobe", "gh", "git", "bun")
 	allOK := true
 	for _, b := range bins {
 		path, err := exec.LookPath(b)
@@ -446,6 +467,31 @@ func cmdConfig(args []string) error {
 				cl = fmt.Sprintf("%s/%s", r.CrossLabFallback.Vendor, r.CrossLabFallback.Model)
 			}
 			fmt.Printf("%-14s %-34s %-28s %-18s\n", stage, pri, fb, cl)
+		}
+		fmt.Println("\nVENDORS (configured CLI adapters):")
+		fmt.Println(strings.Repeat("-", 104))
+		fmt.Printf("%-14s %-18s %-14s %-22s %-10s\n", "VENDOR", "BIN", "SCHEMA_MODE", "DEFAULT_MODEL", "INSTALLED")
+		fmt.Println(strings.Repeat("-", 104))
+		vNames := make([]string, 0, len(cfg.Vendors))
+		for k := range cfg.Vendors {
+			vNames = append(vNames, k)
+		}
+		sort.Strings(vNames)
+		for _, name := range vNames {
+			v := cfg.Vendors[name]
+			mode := v.SchemaMode
+			if mode == "" {
+				mode = "prompt"
+			}
+			dm := v.DefaultModel
+			if dm == "" {
+				dm = "-"
+			}
+			installed := "no"
+			if _, err := exec.LookPath(v.Bin); err == nil {
+				installed = "yes"
+			}
+			fmt.Printf("%-14s %-18s %-14s %-22s %-10s\n", name, v.Bin, mode, dm, installed)
 		}
 		return nil
 	default:

@@ -34,13 +34,16 @@ export function App() {
   const [newBuilder, setNewBuilder] = useState("agy");
 
   const refreshAll = async () => {
-    const [tRes, qRes] = await Promise.all([fetch("/api/tasks"), fetch("/api/quota")]);
+    const [tRes, qRes, cRes] = await Promise.all([fetch("/api/tasks"), fetch("/api/quota"), fetch("/api/config")]);
     if (tRes.ok) {
       const data = await tRes.json();
       setTasks(data.tasks || []);
     }
     if (qRes.ok) {
       setQuota(await qRes.json());
+    }
+    if (cRes.ok) {
+      setRoutingConfig(await cRes.json());
     }
   };
 
@@ -255,8 +258,18 @@ export function App() {
               <label className="field" style={{ flex: 1 }}>
                 Primary Builder
                 <select value={newBuilder} onChange={(e) => setNewBuilder(e.target.value)}>
-                  <option value="agy">agy (Gemini)</option>
-                  <option value="grok">grok (Composer)</option>
+                  {routingConfig?.config?.vendors ? (
+                    Object.entries(routingConfig.config.vendors).map(([name, spec]) => (
+                      <option key={name} value={name}>
+                        {name} ({spec.default_model || spec.bin})
+                      </option>
+                    ))
+                  ) : (
+                    <>
+                      <option value="agy">agy (gemini-4-neon)</option>
+                      <option value="grok">grok (composer-2.5)</option>
+                    </>
+                  )}
                 </select>
               </label>
             </div>

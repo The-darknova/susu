@@ -34,10 +34,72 @@ type QuotaPolicy struct {
 	MaxFixLoops    int `yaml:"max_fix_loops" json:"max_fix_loops"`
 }
 
+// VendorSpec defines how to invoke any external CLI coding agent.
+type VendorSpec struct {
+	Bin          string            `yaml:"bin" json:"bin"`
+	Args         []string          `yaml:"args" json:"args"`
+	DefaultModel string            `yaml:"default_model,omitempty" json:"default_model,omitempty"`
+	SchemaFlag   string            `yaml:"schema_flag,omitempty" json:"schema_flag,omitempty"`
+	SchemaMode   string            `yaml:"schema_mode,omitempty" json:"schema_mode,omitempty"` // "file", "inline", or "prompt"
+	Env          map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
+}
+
 // StagesConfig is the YAML-backed routing and governance configuration.
 type StagesConfig struct {
-	Quota  QuotaPolicy          `yaml:"quota" json:"quota"`
-	Stages map[string]StageRule `yaml:"stages" json:"stages"`
+	Quota   QuotaPolicy           `yaml:"quota" json:"quota"`
+	Vendors map[string]VendorSpec `yaml:"vendors,omitempty" json:"vendors,omitempty"`
+	Stages  map[string]StageRule  `yaml:"stages" json:"stages"`
+}
+
+// DefaultVendors returns built-in CLI execution presets for agy, grok, claude, codex, pi, omp, and opencode.
+func DefaultVendors() map[string]VendorSpec {
+	return map[string]VendorSpec{
+		"agy": {
+			Bin:          "agy",
+			DefaultModel: "gemini-4-neon",
+			Args:         []string{"-p", "{PROMPT}", "--model", "{MODEL}", "--output-format", "stream-json", "--print-timeout", "{TIMEOUT}", "--sandbox", "--dangerously-skip-permissions"},
+			SchemaFlag:   "--json-schema",
+			SchemaMode:   "file",
+		},
+		"grok": {
+			Bin:          "grok",
+			DefaultModel: "composer-2.5",
+			Args:         []string{"-p", "{PROMPT}", "-m", "{MODEL}", "--output-format", "stream-json", "--max-turns", "{MAX_TURNS}", "--sandbox", "enabled", "--always-approve", "--cwd", "{WORKDIR}"},
+			SchemaFlag:   "--json-schema",
+			SchemaMode:   "inline",
+		},
+		"claude": {
+			Bin:          "claude",
+			DefaultModel: "sonnet",
+			Args:         []string{"-p", "{PROMPT}", "--model", "{MODEL}", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"},
+			SchemaFlag:   "--json-schema",
+			SchemaMode:   "inline",
+		},
+		"codex": {
+			Bin:          "codex",
+			DefaultModel: "gpt-5-codex",
+			Args:         []string{"exec", "--model", "{MODEL}", "--full-auto", "{PROMPT}"},
+			SchemaMode:   "prompt",
+		},
+		"pi": {
+			Bin:          "pi",
+			DefaultModel: "default",
+			Args:         []string{"-p", "--mode", "json", "--model", "{MODEL}", "{PROMPT}"},
+			SchemaMode:   "prompt",
+		},
+		"omp": {
+			Bin:          "omp",
+			DefaultModel: "default",
+			Args:         []string{"-p", "--mode", "json", "--model", "{MODEL}", "{PROMPT}"},
+			SchemaMode:   "prompt",
+		},
+		"opencode": {
+			Bin:          "opencode",
+			DefaultModel: "default",
+			Args:         []string{"run", "--auto", "--format", "json", "-m", "{MODEL}", "{PROMPT}"},
+			SchemaMode:   "prompt",
+		},
+	}
 }
 
 // DefaultConfigPath returns ~/.config/agent-factory/stages.yaml.
@@ -57,6 +119,7 @@ func DefaultStagesConfig() StagesConfig {
 			MaxConcurrency: 2,
 			MaxFixLoops:    2,
 		},
+		Vendors: DefaultVendors(),
 		Stages: map[string]StageRule{
 			"planning": {
 				Primary:  StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 20, Timeout: "20m", IdleTimeout: "3m"},
@@ -165,6 +228,36 @@ func mergeYAMLFile(dst *StagesConfig, path string) error {
 			existing.CrossLabFallback = mergeTarget(existing.CrossLabFallback, rule.CrossLabFallback)
 		}
 		dst.Stages[k] = existing
+	}
+	if dst.Vendors == nil {
+		dst.Vendors = make(map[string]VendorSpec)
+	}
+	for name, spec := range over.Vendors {
+		existing := dst.Vendors[name]
+		if spec.Bin != "" {
+			existing.Bin = spec.Bin
+		}
+		if spec.DefaultModel != "" {
+			existing.DefaultModel = spec.DefaultModel
+		}
+		if len(spec.Args) > 0 {
+			existing.Args = spec.Args
+		}
+		if spec.SchemaFlag != "" {
+			existing.SchemaFlag = spec.SchemaFlag
+		}
+		if spec.SchemaMode != "" {
+			existing.SchemaMode = spec.SchemaMode
+		}
+		if len(spec.Env) > 0 {
+			if existing.Env == nil {
+				existing.Env = make(map[string]string)
+			}
+			for ek, ev := range spec.Env {
+				existing.Env[ek] = ev
+			}
+		}
+		dst.Vendors[name] = existing
 	}
 	return nil
 }
