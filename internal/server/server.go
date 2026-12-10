@@ -41,6 +41,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/quota", s.handleQuota)
+	s.mux.HandleFunc("GET /api/config", s.handleConfig)
 	s.mux.HandleFunc("POST /api/pause", s.handlePause)
 	s.mux.HandleFunc("POST /api/resume", s.handleResume)
 	s.mux.HandleFunc("GET /api/events", s.handleSSE)
@@ -99,6 +100,15 @@ func (s *Server) handleQuota(w http.ResponseWriter, r *http.Request) {
 		"paused":         paused,
 		"active_workers": s.orch.ActiveCount(),
 		"quota":          snap,
+	})
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	repo := r.URL.Query().Get("repo")
+	cfgPath, cfg := s.orch.EffectiveConfig(repo)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"path":   cfgPath,
+		"config": cfg,
 	})
 }
 

@@ -10,10 +10,10 @@ Single source of truth for AI agents and human contributors working in `agent-fa
 
 | Path | Responsibility |
 | :--- | :--- |
-| `cmd/factory/` | CLI entrypoint (`serve`, `add`, `status`, `inspect`, `approve`, `reject`, `pause`, `resume`, `doctor`) |
+| `cmd/factory/` | CLI entrypoint (`serve`, `add`, `status`, `inspect`, `approve`, `reject`, `pause`, `resume`, `config`, `doctor`) |
 | `internal/store/` | SQLite persistence (WAL mode), task state machine, run logs, evidence records, SSE pub/sub |
 | `internal/worktree/` | Isolated Git worktree lifecycle (`~/.local/share/agent-factory/worktrees/`), file-overlap locks, `gh pr create` |
-| `internal/quota/` | `agy usage` TSV poller, 4-tier model router, quota floor gate, SHA-256 cycle breaker |
+| `internal/quota/` | `agy usage` TSV poller, YAML stage router (`~/.config/agent-factory/stages.yaml`), quota floor gate, SHA-256 cycle breaker |
 | `internal/adapters/` | Headless `agy` and `grok` runners (`stream-json` + `--json-schema`) and structured contracts |
 | `internal/proof/` | Deterministic verify runner, ephemeral port pool, Playwright + `ffmpeg` live proof, fail-closed validator |
 | `internal/orchestrator/` | Background state-machine loop driving cards from `INTAKE` to `HUMAN_GATE` and PR creation |

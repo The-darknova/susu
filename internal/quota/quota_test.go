@@ -1,6 +1,8 @@
 package quota
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/danny/agent-factory/internal/store"
@@ -26,8 +28,8 @@ func TestParseAgyUsageAndFloor(t *testing.T) {
 
 	r := NewRouter(20)
 	plan := r.SelectBuilder(store.AgentAgy, snap)
-	if plan.Vendor != store.AgentGrok {
-		t.Fatalf("expected fallback to grok when agy below floor, got %s", plan.Vendor)
+	if plan.Vendor != store.AgentGrok || !plan.UsedFallback {
+		t.Fatalf("expected fallback to grok when agy below floor, got %+v", plan)
 	}
 
 	auditor := r.SelectAuditor(store.AgentAgy, snap)
@@ -49,5 +51,58 @@ func TestCycleBreaker(t *testing.T) {
 	tripCap, _ := ShouldTripBreaker(2, 2, "a", "b")
 	if !tripCap {
 		t.Fatalf("expected max fix loops cap to trip breaker")
+	}
+}
+
+func TestEnsureDefaultConfigAndRepoOverride(t *testing.T) {
+	tmp := t.TempDir()
+	globalCfg := filepath.Join(tmp, "stages.yaml")
+	if err := EnsureDefaultConfig(globalCfg); err != nil {
+		t.Fatalf("ensure default config: %v", err)
+	}
+	if _, err := os.Stat(globalCfg); err != nil {
+		t.Fatalf("expected global config to exist: %v", err)
+	}
+
+	repoDir := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repoDir, ".factory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	overrideYAML := `
+quota:
+  min_agy_pct: 35
+stages:
+  building:
+    primary:
+      vendor: grok
+      model: grok-4.7
+      max_turns: 40
+`
+	if err := os.WriteFile(filepath.Join(repoDir, ".factory", "stages.yaml"), []byte(overrideYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	eff, err := LoadEffectiveConfig(globalCfg, repoDir)
+	if err != nil {
+		t.Fatalf("load effective config: %v", err)
+	}
+	if eff.Quota.MinAgyPct != 35 {
+		t.Fatalf("expected min_agy_pct=35 from override, got %d", eff.Quota.MinAgyPct)
+	}
+	if eff.Stages["building"].Primary.Vendor != store.AgentGrok || eff.Stages["building"].Primary.Model != "grok-4.7" {
+		t.Fatalf("expected repo override for building primary, got %+v", eff.Stages["building"].Primary)
+	}
+	if eff.Stages["planning"].Primary.Vendor != store.AgentAgy {
+		t.Fatalf("expected planning stage to preserve global default, got %+v", eff.Stages["planning"].Primary)
+	}
+
+	r := NewRouter(20)
+	primary := r.SelectForStage("planning", eff, Snapshot{GeminiFiveHour: 90, GeminiWeekly: 90}, "", "")
+	if primary.Vendor != store.AgentAgy || primary.UsedFallback {
+		t.Fatalf("expected agy primary for planning, got %+v", primary)
+	}
+	fb, ok := r.FallbackForStage("planning", eff, primary)
+	if !ok || fb.Vendor != store.AgentGrok || fb.Model != "grok-4.7" {
+		t.Fatalf("expected grok-4.7 runtime fallback, got %+v (ok=%v)", fb, ok)
 	}
 }

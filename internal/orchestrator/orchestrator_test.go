@@ -23,6 +23,7 @@ func TestRejectRetryAbort(t *testing.T) {
 	_ = exec.Command("git", "-C", repo, "init", "-b", "main").Run()
 
 	orch := New(s, Config{
+		ConfigPath:    filepath.Join(tmp, "stages.yaml"),
 		WorktreesRoot: filepath.Join(tmp, "wt"),
 		EvidenceRoot:  filepath.Join(tmp, "ev"),
 		LogsRoot:      filepath.Join(tmp, "logs"),

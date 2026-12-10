@@ -1,6 +1,11 @@
 package quota
 
-import "github.com/danny/agent-factory/internal/store"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/danny/agent-factory/internal/store"
+)
 
 // RoutePlan selects the runtime, model, and turn/timeout cap for a stage.
 type RoutePlan struct {
@@ -9,9 +14,10 @@ type RoutePlan struct {
 	MaxTurns        int
 	TimeoutDuration string
 	Reason          string
+	UsedFallback    bool
 }
 
-// Router chooses models across 4 tiers while enforcing quota floors and cross-lab audit rules.
+// Router chooses models across stages while enforcing YAML rules, quota floors, and cross-lab audit separation.
 type Router struct {
 	MinAgyQuotaPct int
 }
@@ -24,83 +30,118 @@ func NewRouter(minPct int) *Router {
 	return &Router{MinAgyQuotaPct: minPct}
 }
 
-// SelectPlanner routes architecture decomposition to high-reasoning agy, or grok fallback if agy quota is below floor.
+// SelectForStage resolves the runtime and model for stage ("planning"|"building"|"static_audit"|"live_proof").
+func (r *Router) SelectForStage(stage string, cfg StagesConfig, snap Snapshot, actualBuilder, preferredBuilder store.AgentVendor) RoutePlan {
+	key := strings.ToLower(strings.TrimSpace(stage))
+	rule, ok := cfg.Stages[key]
+	if !ok {
+		rule = DefaultStagesConfig().Stages[key]
+	}
+
+	minPct := cfg.Quota.MinAgyPct
+	if minPct <= 0 {
+		minPct = r.MinAgyQuotaPct
+	}
+
+	target := rule.Primary
+	usedFallback := false
+	reason := fmt.Sprintf("configured %s primary (%s/%s)", key, target.Vendor, target.Model)
+
+	// Honor explicit builder preference when it selects the configured fallback vendor (e.g., --builder grok).
+	if key == "building" && preferredBuilder != "" && preferredBuilder != target.Vendor && rule.Fallback.Vendor == preferredBuilder {
+		target = rule.Fallback
+		usedFallback = true
+		reason = fmt.Sprintf("task configured for %s builder", preferredBuilder)
+	}
+
+	// Enforce cross-lab verification: auditor cannot share the same vendor as actualBuilder.
+	if rule.EnforceCrossLab && actualBuilder != "" && target.Vendor == actualBuilder {
+		if rule.Fallback.Vendor != "" && rule.Fallback.Vendor != actualBuilder {
+			target = rule.Fallback
+			usedFallback = true
+			reason = fmt.Sprintf("cross-lab auditor (%s verifying %s)", target.Vendor, actualBuilder)
+		} else if rule.CrossLabFallback.Vendor != "" {
+			target = rule.CrossLabFallback
+			usedFallback = true
+			reason = fmt.Sprintf("cross-model auditor (%s verifying %s)", target.Vendor, actualBuilder)
+		}
+	}
+
+	// Apply quota floor check whenever the chosen vendor is agy.
+	if target.Vendor == store.AgentAgy {
+		if okQuota, floorReason := CheckAgyFloor(snap, minPct); !okQuota {
+			if rule.EnforceCrossLab && actualBuilder == store.AgentGrok && rule.CrossLabFallback.Vendor != "" {
+				target = rule.CrossLabFallback
+				usedFallback = true
+				reason = fmt.Sprintf("agy floor tripped (%s), cross-model fallback %s/%s", floorReason, target.Vendor, target.Model)
+			} else if rule.Fallback.Vendor != "" && rule.Fallback.Vendor != store.AgentAgy {
+				target = rule.Fallback
+				usedFallback = true
+				reason = fmt.Sprintf("agy floor tripped (%s), routed to %s/%s", floorReason, target.Vendor, target.Model)
+			}
+		}
+	}
+
+	return planFromTarget(target, reason, usedFallback)
+}
+
+// FallbackForStage returns an alternative target when the primary target fails at runtime.
+func (r *Router) FallbackForStage(stage string, cfg StagesConfig, failed RoutePlan) (RoutePlan, bool) {
+	key := strings.ToLower(strings.TrimSpace(stage))
+	rule, ok := cfg.Stages[key]
+	if !ok {
+		return RoutePlan{}, false
+	}
+
+	candidates := []StageTarget{rule.Fallback, rule.CrossLabFallback}
+	for _, cand := range candidates {
+		if cand.Vendor == "" || cand.Model == "" {
+			continue
+		}
+		if cand.Vendor == failed.Vendor && cand.Model == failed.Model {
+			continue
+		}
+		return planFromTarget(cand, fmt.Sprintf("runtime fallback after %s/%s failure", failed.Vendor, failed.Model), true), true
+	}
+	return RoutePlan{}, false
+}
+
+func planFromTarget(t StageTarget, reason string, usedFallback bool) RoutePlan {
+	maxTurns := t.MaxTurns
+	if maxTurns <= 0 {
+		maxTurns = 20
+	}
+	timeout := t.Timeout
+	if timeout == "" {
+		timeout = "8m"
+	}
+	return RoutePlan{
+		Vendor:          t.Vendor,
+		Model:           t.Model,
+		MaxTurns:        maxTurns,
+		TimeoutDuration: timeout,
+		Reason:          reason,
+		UsedFallback:    usedFallback,
+	}
+}
+
+// SelectPlanner routes architecture decomposition using default config.
 func (r *Router) SelectPlanner(snap Snapshot) RoutePlan {
-	ok, reason := CheckAgyFloor(snap, r.MinAgyQuotaPct)
-	if !ok {
-		return RoutePlan{
-			Vendor:          store.AgentGrok,
-			Model:           "grok-4.7",
-			MaxTurns:        15,
-			TimeoutDuration: "8m",
-			Reason:          "agy floor tripped (" + reason + "), routed planner to grok-4.7",
-		}
-	}
-	return RoutePlan{
-		Vendor:          store.AgentAgy,
-		Model:           "gemini-4-hydrogen-high",
-		MaxTurns:        20,
-		TimeoutDuration: "8m",
-		Reason:          "primary high-reasoning planner",
-	}
+	cfg := DefaultStagesConfig()
+	cfg.Quota.MinAgyPct = r.MinAgyQuotaPct
+	return r.SelectForStage("planning", cfg, snap, "", "")
 }
 
-// SelectBuilder routes implementation to the task's configured builder, falling back to grok if agy quota is below floor.
+// SelectBuilder routes implementation using default config.
 func (r *Router) SelectBuilder(preferred store.AgentVendor, snap Snapshot) RoutePlan {
-	if preferred == store.AgentGrok {
-		return RoutePlan{
-			Vendor:          store.AgentGrok,
-			Model:           "composer-2.5",
-			MaxTurns:        30,
-			TimeoutDuration: "12m",
-			Reason:          "task configured for grok builder",
-		}
-	}
-	ok, reason := CheckAgyFloor(snap, r.MinAgyQuotaPct)
-	if !ok {
-		return RoutePlan{
-			Vendor:          store.AgentGrok,
-			Model:           "composer-2.5",
-			MaxTurns:        30,
-			TimeoutDuration: "12m",
-			Reason:          "agy floor tripped (" + reason + "), routed builder to grok composer-2.5",
-		}
-	}
-	return RoutePlan{
-		Vendor:          store.AgentAgy,
-		Model:           "gemini-4-neon",
-		MaxTurns:        30,
-		TimeoutDuration: "12m",
-		Reason:          "primary medium-tier builder",
-	}
+	cfg := DefaultStagesConfig()
+	cfg.Quota.MinAgyPct = r.MinAgyQuotaPct
+	return r.SelectForStage("building", cfg, snap, "", preferred)
 }
 
-// SelectAuditor enforces cross-lab verification: always opposite vendor from the builder.
+// SelectAuditor enforces cross-lab verification using default config.
 func (r *Router) SelectAuditor(actualBuilder store.AgentVendor, snap Snapshot) RoutePlan {
-	if actualBuilder == store.AgentAgy {
-		return RoutePlan{
-			Vendor:          store.AgentGrok,
-			Model:           "grok-4.7",
-			MaxTurns:        16,
-			TimeoutDuration: "8m",
-			Reason:          "cross-lab auditor (grok verifying agy)",
-		}
-	}
-	ok, reason := CheckAgyFloor(snap, r.MinAgyQuotaPct)
-	if !ok {
-		return RoutePlan{
-			Vendor:          store.AgentGrok,
-			Model:           "claude-opus-5-5",
-			MaxTurns:        16,
-			TimeoutDuration: "8m",
-			Reason:          "agy floor tripped (" + reason + "), cross-model auditor claude-opus-5-5",
-		}
-	}
-	return RoutePlan{
-		Vendor:          store.AgentAgy,
-		Model:           "gemini-4-hydrogen-high",
-		MaxTurns:        16,
-		TimeoutDuration: "8m",
-		Reason:          "cross-lab auditor (agy verifying grok)",
-	}
+	cfg := DefaultStagesConfig()
+	cfg.Quota.MinAgyPct = r.MinAgyQuotaPct
+	return r.SelectForStage("static_audit", cfg, snap, actualBuilder, "")
 }

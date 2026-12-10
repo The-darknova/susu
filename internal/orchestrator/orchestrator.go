@@ -20,13 +20,14 @@ import (
 
 // Config configures the orchestrator daemon.
 type Config struct {
-	MaxConcurrency  int
-	MinAgyQuotaPct  int
-	WorktreesRoot   string
-	EvidenceRoot    string
-	LogsRoot        string
-	RunnerScript    string
-	PollInterval    time.Duration
+	MaxConcurrency int
+	MinAgyQuotaPct int
+	ConfigPath     string
+	WorktreesRoot  string
+	EvidenceRoot   string
+	LogsRoot       string
+	RunnerScript   string
+	PollInterval   time.Duration
 }
 
 // Orchestrator drives Kanban cards autonomously from INTAKE to HUMAN_GATE.
@@ -60,6 +61,10 @@ func New(s *store.Store, cfg Config) *Orchestrator {
 	if cfg.LogsRoot == "" {
 		cfg.LogsRoot = filepath.Join(home, ".local", "share", "agent-factory", "logs")
 	}
+	if cfg.ConfigPath == "" {
+		cfg.ConfigPath = quota.DefaultConfigPath()
+	}
+	_ = quota.EnsureDefaultConfig(cfg.ConfigPath)
 	if cfg.PollInterval <= 0 {
 		cfg.PollInterval = 3 * time.Second
 	}
@@ -73,6 +78,12 @@ func New(s *store.Store, cfg Config) *Orchestrator {
 		active: make(map[string]context.CancelFunc),
 		wakeCh: make(chan struct{}, 4),
 	}
+}
+
+// EffectiveConfig returns the configured YAML path and loaded stage routing rules.
+func (o *Orchestrator) EffectiveConfig(repoPath string) (string, quota.StagesConfig) {
+	cfg, _ := quota.LoadEffectiveConfig(o.cfg.ConfigPath, repoPath)
+	return o.cfg.ConfigPath, cfg
 }
 
 // Wake nudges the dispatch loop immediately after new tasks or user actions.
@@ -212,7 +223,8 @@ func (o *Orchestrator) advanceTask(ctx context.Context, t *store.Task) {
 
 func (o *Orchestrator) runPlanning(ctx context.Context, t *store.Task) {
 	snap := o.poller.Snapshot(ctx)
-	plan := o.router.SelectPlanner(snap)
+	_, stagesCfg := o.EffectiveConfig(t.RepoPath)
+	plan := o.router.SelectForStage("planning", stagesCfg, snap, "", "")
 
 	prompt := fmt.Sprintf(`You are the Principal Architect for agent-factory.
 Analyze the repository at %s and decompose the user goal into a crisp executable contract.
@@ -232,7 +244,7 @@ Return STRICT JSON matching the schema:
 - dev_ready_url: readiness HTTP URL if web/api (e.g. "http://127.0.0.1:{PORT}"), or "" for cli
 - e2e_instructions: short step-by-step instructions for live browser/runtime proof verification`, t.RepoPath, t.Goal, t.ProjectType)
 
-	res, err := o.invokeAgent(ctx, t, "PLANNING", plan, t.RepoPath, prompt, adapters.TaskSpecSchema)
+	res, _, err := o.invokeAgentWithFallback(ctx, t, "planning", "PLANNING", stagesCfg, plan, t.RepoPath, prompt, adapters.TaskSpecSchema)
 	if err != nil {
 		o.blockTask(t, "PLANNING", err.Error())
 		return
@@ -275,7 +287,8 @@ func (o *Orchestrator) runBuilding(ctx context.Context, t *store.Task) {
 	}
 
 	snap := o.poller.Snapshot(ctx)
-	plan := o.router.SelectBuilder(t.BuilderAgent, snap)
+	_, stagesCfg := o.EffectiveConfig(t.RepoPath)
+	plan := o.router.SelectForStage("building", stagesCfg, snap, "", t.BuilderAgent)
 	t.BuilderAgent = plan.Vendor
 	t.AuditorAgent = store.OppositeAgent(plan.Vendor)
 	_ = o.store.UpdateTask(t)
@@ -303,7 +316,12 @@ RULES:
 2. Run relevant local checks before finishing.
 3. Return STRICT JSON matching the BuildReport schema.`, t.WorktreePath, t.Title, t.Goal, t.SpecJSON, feedbackBlock)
 
-	res, err := o.invokeAgent(ctx, t, "BUILDING", plan, t.WorktreePath, prompt, adapters.BuildReportSchema)
+	res, usedPlan, err := o.invokeAgentWithFallback(ctx, t, "building", "BUILDING", stagesCfg, plan, t.WorktreePath, prompt, adapters.BuildReportSchema)
+	if usedPlan.Vendor != "" && usedPlan.Vendor != t.BuilderAgent {
+		t.BuilderAgent = usedPlan.Vendor
+		t.AuditorAgent = store.OppositeAgent(usedPlan.Vendor)
+		_ = o.store.UpdateTask(t)
+	}
 	if err != nil {
 		o.handleFailureLoop(t, "BUILDING", err.Error())
 		return
@@ -368,7 +386,8 @@ func (o *Orchestrator) runStaticAudit(ctx context.Context, t *store.Task) {
 	}
 
 	snap := o.poller.Snapshot(ctx)
-	plan := o.router.SelectAuditor(t.BuilderAgent, snap)
+	_, stagesCfg := o.EffectiveConfig(t.RepoPath)
+	plan := o.router.SelectForStage("static_audit", stagesCfg, snap, t.BuilderAgent, "")
 
 	prompt := fmt.Sprintf(`You are a hostile Cross-Lab Adversarial Code Auditor (%s reviewing %s work).
 Inspect the git diff against the goal and spec contract. Hunt for bugs, security issues, missing edge cases, or spec violations.
@@ -383,7 +402,7 @@ GIT DIFF:
 Return STRICT JSON matching the AuditVerdict schema. Set verdict to "APPROVED" only if ready for live runtime proof; otherwise "REVISE" with concrete file + fix_hint findings.`,
 		plan.Vendor, t.BuilderAgent, t.Goal, t.SpecJSON, diff)
 
-	res, err := o.invokeAgent(ctx, t, "STATIC_AUDIT", plan, t.WorktreePath, prompt, adapters.AuditVerdictSchema)
+	res, _, err := o.invokeAgentWithFallback(ctx, t, "static_audit", "STATIC_AUDIT", stagesCfg, plan, t.WorktreePath, prompt, adapters.AuditVerdictSchema)
 	if err != nil {
 		o.handleFailureLoop(t, "STATIC_AUDIT", err.Error())
 		return
@@ -448,7 +467,8 @@ func (o *Orchestrator) runLiveProofStage(ctx context.Context, t *store.Task) {
 
 	// Opposite-model Auditor inspects captured screenshots/evidence and runs optional exploratory browser check.
 	snap := o.poller.Snapshot(ctx)
-	plan := o.router.SelectAuditor(t.BuilderAgent, snap)
+	_, stagesCfg := o.EffectiveConfig(t.RepoPath)
+	plan := o.router.SelectForStage("live_proof", stagesCfg, snap, t.BuilderAgent, "")
 
 	var screenshotPaths []string
 	for i, sc := range validated.Screenshots {
@@ -486,7 +506,7 @@ Return STRICT JSON AuditVerdict:
 		videoDuration(validated), strings.Join(screenshotPaths, ", "), validated.Checks,
 		spec.AcceptanceCriteria, spec.E2EInstructions)
 
-	res, err := o.invokeAgent(ctx, t, "LIVE_PROOF", plan, t.WorktreePath, prompt, adapters.AuditVerdictSchema)
+	res, _, err := o.invokeAgentWithFallback(ctx, t, "live_proof", "LIVE_PROOF", stagesCfg, plan, t.WorktreePath, prompt, adapters.AuditVerdictSchema)
 	if err != nil {
 		o.handleFailureLoop(t, "LIVE_PROOF", err.Error())
 		return
@@ -551,6 +571,20 @@ func (o *Orchestrator) blockTask(t *store.Task, stage, reason string) {
 	_ = o.store.UpdateTask(t)
 	_ = o.store.Transition(t, store.StatusBlocked, fmt.Sprintf("Blocked at %s: %s", stage, truncate(reason, 220)))
 	notifyDesktop("Agent Factory: Task Blocked", fmt.Sprintf("%s (%s) blocked at %s", t.Title, t.ID, stage))
+}
+
+func (o *Orchestrator) invokeAgentWithFallback(ctx context.Context, t *store.Task, stageKey, stageLabel string, cfg quota.StagesConfig, plan quota.RoutePlan, workDir, prompt, schema string) (*adapters.RunResult, quota.RoutePlan, error) {
+	res, err := o.invokeAgent(ctx, t, stageLabel, plan, workDir, prompt, schema)
+	if err == nil || plan.UsedFallback {
+		return res, plan, err
+	}
+	fb, ok := o.router.FallbackForStage(stageKey, cfg, plan)
+	if !ok {
+		return res, plan, err
+	}
+	_ = o.store.AppendEvent(t.ID, "warn", stageLabel, fmt.Sprintf("Primary %s/%s failed (%v); switching to fallback %s/%s", plan.Vendor, plan.Model, truncate(err.Error(), 120), fb.Vendor, fb.Model), "{}")
+	res2, err2 := o.invokeAgent(ctx, t, stageLabel, fb, workDir, prompt, schema)
+	return res2, fb, err2
 }
 
 func (o *Orchestrator) invokeAgent(ctx context.Context, t *store.Task, stage string, plan quota.RoutePlan, workDir, prompt, schema string) (*adapters.RunResult, error) {

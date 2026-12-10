@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import type { EvidenceManifest, QuotaResponse, Task, TaskEvent, TaskStatus } from "./types";
+import type { EvidenceManifest, QuotaResponse, StagesConfigResponse, Task, TaskEvent, TaskRun, TaskStatus } from "./types";
 
 const COLUMNS: Array<{ key: string; title: string; statuses: TaskStatus[] }> = [
   { key: "intake", title: "1. Intake", statuses: ["INTAKE"] },
@@ -16,11 +16,14 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<{
     task: Task;
+    runs: TaskRun[];
     events: TaskEvent[];
     diff: string;
     manifest: EvidenceManifest | null;
   } | null>(null);
   const [showNew, setShowNew] = useState(false);
+  const [showRouting, setShowRouting] = useState(false);
+  const [routingConfig, setRoutingConfig] = useState<StagesConfigResponse | null>(null);
   const [rejectNote, setRejectNote] = useState("");
   const [busyAction, setBusyAction] = useState(false);
 
@@ -54,10 +57,19 @@ export function App() {
     const evData = evRes.ok ? await evRes.json() : { manifest: null };
     setSelectedDetail({
       task: detail.task,
+      runs: detail.runs || [],
       events: detail.events || [],
       diff: diffData.diff || "",
       manifest: evData.manifest || null
     });
+  };
+
+  const openRouting = async () => {
+    const res = await fetch("/api/config");
+    if (res.ok) {
+      setRoutingConfig(await res.json());
+      setShowRouting(true);
+    }
   };
 
   useEffect(() => {
@@ -169,6 +181,9 @@ export function App() {
               <div className={`bar-fill ${gemWk < 25 ? "low" : ""}`} style={{ width: `${gemWk}%` }} />
             </div>
           </div>
+          <button className="btn" onClick={() => void openRouting()}>
+            Routing
+          </button>
           <button className="btn" onClick={togglePause}>
             {quota?.paused ? "Resume Fleet" : "Pause Fleet"}
           </button>
@@ -326,6 +341,34 @@ export function App() {
               </div>
             )}
 
+            {selectedDetail.runs.length > 0 && (
+              <div className="section">
+                <h3>Stage Run History (Agent &amp; Fallback Trail)</h3>
+                <table className="runs-table">
+                  <thead>
+                    <tr>
+                      <th>Stage</th>
+                      <th>Agent</th>
+                      <th>Model</th>
+                      <th>Exit</th>
+                      <th>Duration</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedDetail.runs.map((r) => (
+                      <tr key={r.id}>
+                        <td>{r.stage}</td>
+                        <td>{r.agent}</td>
+                        <td>{r.model}</td>
+                        <td>{r.exit_code}</td>
+                        <td>{(r.duration_ms / 1000).toFixed(1)}s</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
             <div className="section">
               <h3>Recent Telemetry</h3>
               <pre className="codebox">
@@ -369,6 +412,46 @@ export function App() {
               </div>
             )}
           </aside>
+        </div>
+      )}
+
+      {showRouting && routingConfig && (
+        <div className="modal-backdrop modal-center" onClick={() => setShowRouting(false)}>
+          <div className="dialog" style={{ width: "min(740px, 100%)" }} onClick={(e) => e.stopPropagation()}>
+            <div className="actions-row" style={{ justifyContent: "space-between" }}>
+              <h2 style={{ margin: 0, fontSize: 17 }}>Stage AI Routing &amp; Fallbacks</h2>
+              <button className="btn" onClick={() => setShowRouting(false)}>Close</button>
+            </div>
+            <div style={{ fontSize: 12, color: "var(--muted)" }}>
+              Config file: <code>{routingConfig.path}</code> | AGY floor: {routingConfig.config.quota.min_agy_pct}% | Max fix loops: {routingConfig.config.quota.max_fix_loops}
+            </div>
+            <table className="runs-table">
+              <thead>
+                <tr>
+                  <th>Stage</th>
+                  <th>Primary</th>
+                  <th>Fallback</th>
+                  <th>Cross-Lab</th>
+                  <th>Caps</th>
+                </tr>
+              </thead>
+              <tbody>
+                {["planning", "building", "static_audit", "live_proof"].map((stageKey) => {
+                  const r = routingConfig.config.stages[stageKey];
+                  if (!r) return null;
+                  return (
+                    <tr key={stageKey}>
+                      <td><strong>{stageKey}</strong></td>
+                      <td>{r.primary.vendor}/{r.primary.model}</td>
+                      <td>{r.fallback.vendor}/{r.fallback.model}</td>
+                      <td>{r.cross_lab_fallback ? `${r.cross_lab_fallback.vendor}/${r.cross_lab_fallback.model}` : r.enforce_cross_lab ? "enforced" : "-"}</td>
+                      <td>{r.primary.max_turns}t / {r.primary.timeout}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

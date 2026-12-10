@@ -53,6 +53,8 @@ func main() {
 		err = cmdPauseResume(args, true)
 	case "resume":
 		err = cmdPauseResume(args, false)
+	case "config":
+		err = cmdConfig(args)
 	case "doctor":
 		err = cmdDoctor()
 	case "-h", "--help", "help":
@@ -74,7 +76,7 @@ func printUsage() {
 	fmt.Print(`agent-factory - Autonomous Multi-Agent Orchestrator (agy + grok)
 
 Usage:
-  factory serve [--port 4310] [--db <path>] [--concurrency 2] [--min-quota 20]
+  factory serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20]
   factory add "<goal>" --repo <path> [--title "..."] [--type auto|web|api|cli] [--priority 3] [--builder agy|grok]
   factory status
   factory inspect <task-id>
@@ -83,6 +85,7 @@ Usage:
   factory retry <task-id>
   factory abort <task-id>
   factory pause | resume
+  factory config [show|init] [--config <path>] [--repo <path>]
   factory doctor
 `)
 }
@@ -114,6 +117,7 @@ func cmdServe(args []string) error {
 	dbPath := fs.String("db", defaultDBPath(), "SQLite database file path")
 	concurrency := fs.Int("concurrency", 2, "Maximum concurrent workers")
 	minQuota := fs.Int("min-quota", 20, "Minimum AGY remaining quota percentage")
+	cfgPath := fs.String("config", quota.DefaultConfigPath(), "Path to stages.yaml")
 	runner := fs.String("runner", defaultRunnerScript(), "Path to playwright-proof.ts")
 	_ = fs.Parse(args)
 
@@ -126,6 +130,7 @@ func cmdServe(args []string) error {
 	orch := orchestrator.New(s, orchestrator.Config{
 		MaxConcurrency: *concurrency,
 		MinAgyQuotaPct: *minQuota,
+		ConfigPath:     *cfgPath,
 		RunnerScript:   *runner,
 	})
 
@@ -389,6 +394,59 @@ func cmdDoctor() error {
 		return fmt.Errorf("one or more required dependencies failed")
 	}
 	return nil
+}
+
+func cmdConfig(args []string) error {
+	action := "show"
+	rest := args
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action = args[0]
+		rest = args[1:]
+	}
+
+	fs := flag.NewFlagSet("config", flag.ExitOnError)
+	cfgPath := fs.String("config", quota.DefaultConfigPath(), "Path to stages.yaml")
+	repoPath := fs.String("repo", "", "Optional repo path to merge <repo>/.factory/stages.yaml")
+	_ = fs.Parse(rest)
+
+	switch action {
+	case "init":
+		if err := quota.EnsureDefaultConfig(*cfgPath); err != nil {
+			return err
+		}
+		fmt.Printf("Stage config ready at %s\n", *cfgPath)
+		return nil
+	case "show":
+		if err := quota.EnsureDefaultConfig(*cfgPath); err != nil {
+			return err
+		}
+		cfg, err := quota.LoadEffectiveConfig(*cfgPath, *repoPath)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Config file: %s\n", *cfgPath)
+		if *repoPath != "" {
+			fmt.Printf("Repo override: %s/.factory/stages.yaml (if present)\n", *repoPath)
+		}
+		fmt.Printf("Quota policy: min_agy_pct=%d%% | max_concurrency=%d | max_fix_loops=%d\n",
+			cfg.Quota.MinAgyPct, cfg.Quota.MaxConcurrency, cfg.Quota.MaxFixLoops)
+		fmt.Println(strings.Repeat("-", 96))
+		fmt.Printf("%-14s %-28s %-28s %-18s\n", "STAGE", "PRIMARY", "FALLBACK", "CROSS-LAB")
+		fmt.Println(strings.Repeat("-", 96))
+		for _, stage := range []string{"planning", "building", "static_audit", "live_proof"} {
+			r := cfg.Stages[stage]
+			pri := fmt.Sprintf("%s/%s (%dt/%s)", r.Primary.Vendor, r.Primary.Model, r.Primary.MaxTurns, r.Primary.Timeout)
+			fb := fmt.Sprintf("%s/%s", r.Fallback.Vendor, r.Fallback.Model)
+			cl := "-"
+			if r.CrossLabFallback.Vendor != "" {
+				cl = fmt.Sprintf("%s/%s", r.CrossLabFallback.Vendor, r.CrossLabFallback.Model)
+			}
+			fmt.Printf("%-14s %-28s %-28s %-18s\n", stage, pri, fb, cl)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown config subcommand %q (expected show or init)", action)
+	}
 }
 
 func getJSON(url string, out any) error {

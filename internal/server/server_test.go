@@ -28,6 +28,7 @@ func TestServerTasksAndMediaRangeSafety(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(evRoot, "t-1", "shot.png"), []byte("pngdata"), 0o644)
 
 	orch := orchestrator.New(s, orchestrator.Config{
+		ConfigPath:    filepath.Join(tmp, "stages.yaml"),
 		EvidenceRoot:  evRoot,
 		WorktreesRoot: filepath.Join(tmp, "wt"),
 		LogsRoot:      filepath.Join(tmp, "logs"),
@@ -54,6 +55,14 @@ func TestServerTasksAndMediaRangeSafety(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 create task, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Config endpoint
+	req = httptest.NewRequest(http.MethodGet, "/api/config", nil)
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte("gemini-4-hydrogen-high")) {
+		t.Fatalf("expected 200 config with default models, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
 	// Media serving & path traversal protection

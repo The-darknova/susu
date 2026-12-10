@@ -58,6 +58,45 @@ export interface QuotaResponse {
   };
 }
 
+export interface TaskRun {
+  id: number;
+  task_id: string;
+  stage: string;
+  agent: string;
+  model: string;
+  exit_code: number;
+  duration_ms: number;
+  summary: string;
+  raw_output_path: string;
+  created_at: string;
+}
+
+export interface StageTarget {
+  vendor: string;
+  model: string;
+  max_turns: number;
+  timeout: string;
+}
+
+export interface StageRule {
+  enforce_cross_lab: boolean;
+  primary: StageTarget;
+  fallback: StageTarget;
+  cross_lab_fallback?: StageTarget;
+}
+
+export interface StagesConfigResponse {
+  path: string;
+  config: {
+    quota: {
+      min_agy_pct: number;
+      max_concurrency: number;
+      max_fix_loops: number;
+    };
+    stages: Record<string, StageRule>;
+  };
+}
+
 export interface EvidenceManifest {
   task_id: string;
   commit_sha: string;
