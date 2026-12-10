@@ -293,10 +293,12 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	taskFilter := strings.TrimSpace(r.URL.Query().Get("task_id"))
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
+	// Subscribe before replaying history so no events are missed between replay and live stream.
 	ch, unsub := s.store.Subscribe()
 	defer unsub()
 
@@ -304,6 +306,18 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	defer keepalive.Stop()
 
 	_, _ = fmt.Fprintf(w, "event: ready\ndata: {}\n\n")
+	var maxReplayedID int64
+	if hist, err := s.store.ListEvents(taskFilter, 40); err == nil {
+		// ListEvents returns newest first; replay oldest -> newest.
+		for i := len(hist) - 1; i >= 0; i-- {
+			ev := hist[i]
+			if ev.ID > maxReplayedID {
+				maxReplayedID = ev.ID
+			}
+			b, _ := json.Marshal(ev)
+			_, _ = fmt.Fprintf(w, "event: task_event\ndata: %s\n\n", string(b))
+		}
+	}
 	flusher.Flush()
 
 	for {
@@ -316,6 +330,12 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		case ev, open := <-ch:
 			if !open {
 				return
+			}
+			if ev.ID <= maxReplayedID {
+				continue
+			}
+			if taskFilter != "" && ev.TaskID != taskFilter {
+				continue
 			}
 			b, _ := json.Marshal(ev)
 			_, _ = fmt.Fprintf(w, "event: task_event\ndata: %s\n\n", string(b))

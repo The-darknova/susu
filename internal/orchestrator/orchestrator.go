@@ -611,8 +611,8 @@ func (o *Orchestrator) invokeAgent(ctx context.Context, t *store.Task, stage str
 		IdleTimeoutDuration: plan.IdleTimeoutDuration,
 		LogDir:              o.cfg.LogsRoot,
 		OnLine: func(line string) {
-			if strings.TrimSpace(line) != "" {
-				_ = o.store.AppendEvent(t.ID, "debug", stage, truncate(line, 240), "{}")
+			if lvl, formatted, keep := adapters.FormatStreamLine(line); keep {
+				_ = o.store.AppendEvent(t.ID, lvl, stage, formatted, "{}")
 			}
 		},
 	})

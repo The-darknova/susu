@@ -29,6 +29,8 @@ curl -fsS http://127.0.0.1:4310/api/health
 | "Start / check health of the factory" | `factory doctor` / `curl -fsS http://127.0.0.1:4310/api/health` |
 | "Build/fix `<goal>` in `<repo>`" | `factory add "<goal>" --repo <abs-path> --type auto\|web\|api\|cli [--builder agy\|grok] [--priority 1-5]` |
 | "What is the fleet doing?" / "Show board" | `factory status` (and `curl -fsS http://127.0.0.1:4310/api/quota` for active workers & pause state) |
+| "Watch what the agent is doing live" | `factory watch [task-id]` (streams pretty live SSE events, or offline `.jsonl` log) |
+| "Open a shell / attach into the agent's worktree" | `factory attach <task-id>` (attaches via `hc` or interactive shell in the worktree) |
 | "Inspect task `<id>`" / "Show proof/diff" | `factory inspect <id>` + `curl -fsS http://127.0.0.1:4310/api/tasks/<id>/diff` |
 | "Pause / resume the fleet" | `factory pause` / `factory resume` |
 | "Send `<id>` back with feedback" | `factory reject <id> --note "<exact user feedback>"` |

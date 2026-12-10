@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/danny/agent-factory/internal/adapters"
 	"github.com/danny/agent-factory/internal/orchestrator"
 	"github.com/danny/agent-factory/internal/quota"
 	"github.com/danny/agent-factory/internal/server"
@@ -42,6 +44,10 @@ func main() {
 		err = cmdStatus(args)
 	case "inspect":
 		err = cmdInspect(args)
+	case "watch":
+		err = cmdWatch(args)
+	case "attach":
+		err = cmdAttach(args)
 	case "approve":
 		err = cmdApprove(args)
 	case "reject":
@@ -81,6 +87,8 @@ Usage:
   factory add "<goal>" --repo <path> [--title "..."] [--type auto|web|api|cli] [--priority 3] [--builder agy|grok]
   factory status
   factory inspect <task-id>
+  factory watch [task-id] [--server http://127.0.0.1:4310]
+  factory attach <task-id>
   factory approve <task-id>
   factory reject <task-id> --note "<feedback>"
   factory retry <task-id>
@@ -497,6 +505,164 @@ func cmdConfig(args []string) error {
 	default:
 		return fmt.Errorf("unknown config subcommand %q (expected show or init)", action)
 	}
+}
+
+func cmdWatch(args []string) error {
+	fs := flag.NewFlagSet("watch", flag.ExitOnError)
+	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
+	_ = fs.Parse(args)
+
+	var taskID string
+	if len(fs.Args()) > 0 {
+		taskID = strings.TrimSpace(fs.Args()[0])
+	}
+
+	sseURL := strings.TrimRight(*serverURL, "/") + "/api/events"
+	if taskID != "" {
+		sseURL += "?task_id=" + taskID
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sseURL, nil)
+	if err != nil {
+		return err
+	}
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil {
+		if taskID != "" {
+			return watchOfflineLog(taskID)
+		}
+		return fmt.Errorf("connect to daemon %s: %w", *serverURL, err)
+	}
+	defer resp.Body.Close()
+
+	fmt.Printf("Watching live events from %s (Ctrl-C to stop)...\n", sseURL)
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
+	var evType string
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "event:") {
+			evType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			continue
+		}
+		if strings.HasPrefix(line, "data:") && evType == "task_event" {
+			raw := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+			var ev store.Event
+			if json.Unmarshal([]byte(raw), &ev) == nil {
+				ts := ev.CreatedAt.Local().Format("15:04:05")
+				tid := ev.TaskID
+				if tid == "" {
+					tid = "system"
+				}
+				fmt.Printf("%s [%-10s] [%-12s] %s\n", ts, tid, ev.Stage, ev.Message)
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	return scanner.Err()
+}
+
+func watchOfflineLog(taskID string) error {
+	home, _ := os.UserHomeDir()
+	pattern := filepath.Join(home, ".local", "share", "agent-factory", "logs", taskID+"-*.jsonl")
+	matches, _ := filepath.Glob(pattern)
+	if len(matches) == 0 {
+		return fmt.Errorf("daemon offline and no logs found for %s", taskID)
+	}
+	sort.Strings(matches)
+	latest := matches[len(matches)-1]
+	fmt.Printf("Daemon offline; reading latest log %s:\n", latest)
+	f, err := os.Open(latest)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for sc.Scan() {
+		if _, formatted, keep := adapters.FormatStreamLine(sc.Text()); keep {
+			fmt.Println(formatted)
+		}
+	}
+	return sc.Err()
+}
+
+func cmdAttach(args []string) error {
+	fs := flag.NewFlagSet("attach", flag.ExitOnError)
+	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
+	dbPath := fs.String("db", defaultDBPath(), "Fallback SQLite path")
+	_ = fs.Parse(args)
+
+	if len(fs.Args()) < 1 {
+		return fmt.Errorf("usage: factory attach <task-id>")
+	}
+	id := fs.Args()[0]
+
+	var wtPath string
+	var status store.TaskStatus
+	var detail struct {
+		Task store.Task `json:"task"`
+	}
+	if err := getJSON(*serverURL+"/api/tasks/"+id, &detail); err == nil {
+		wtPath = detail.Task.WorktreePath
+		status = detail.Task.Status
+	} else {
+		s, err := store.Open(*dbPath)
+		if err != nil {
+			return err
+		}
+		defer s.Close()
+		t, err := s.GetTask(id)
+		if err != nil {
+			return err
+		}
+		wtPath = t.WorktreePath
+		status = t.Status
+	}
+
+	if wtPath == "" {
+		return fmt.Errorf("task %s has no active worktree yet (status: %s)", id, status)
+	}
+	if _, err := os.Stat(wtPath); err != nil {
+		return fmt.Errorf("worktree path missing: %s", wtPath)
+	}
+
+	if _, err := exec.LookPath("hc"); err == nil {
+		termName := "factory-" + id
+		fmt.Printf("Attaching via herdr-core (%s) in %s (detach with Ctrl+\\)...\n", termName, wtPath)
+		attachCmd := exec.Command("hc", "attach", termName)
+		attachCmd.Stdin = os.Stdin
+		attachCmd.Stdout = os.Stdout
+		attachCmd.Stderr = os.Stderr
+		if attachCmd.Run() == nil {
+			return nil
+		}
+		runCmd := exec.Command("hc", "run", "--name", termName, "--cwd", wtPath)
+		runCmd.Stdin = os.Stdin
+		runCmd.Stdout = os.Stdout
+		runCmd.Stderr = os.Stderr
+		if runCmd.Run() == nil {
+			return nil
+		}
+	}
+
+	shell := os.Getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/bash"
+	}
+	fmt.Printf("Opening interactive shell in %s...\n", wtPath)
+	sh := exec.Command(shell)
+	sh.Dir = wtPath
+	sh.Stdin = os.Stdin
+	sh.Stdout = os.Stdout
+	sh.Stderr = os.Stderr
+	return sh.Run()
 }
 
 func getJSON(url string, out any) error {

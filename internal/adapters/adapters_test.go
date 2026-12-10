@@ -128,3 +128,25 @@ func TestRunCustomVendorEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected commit message: %s", b.CommitMessage)
 	}
 }
+
+func TestFormatStreamLine(t *testing.T) {
+	lvl, msg, keep := FormatStreamLine(`{"type":"tool_use","name":"run_command","input":{"CommandLine":"go test ./..."}}`)
+	if !keep || lvl != "info" || msg != `[TOOL] run_command {"CommandLine":"go test ./..."}` {
+		t.Fatalf("unexpected tool format: lvl=%s msg=%q keep=%v", lvl, msg, keep)
+	}
+
+	lvl, msg, keep = FormatStreamLine(`{"type":"assistant","message":{"content":[{"type":"text","text":"Fixing the bug now"}]}}`)
+	if !keep || lvl != "info" || msg != "[OUT] Fixing the bug now" {
+		t.Fatalf("unexpected assistant format: lvl=%s msg=%q keep=%v", lvl, msg, keep)
+	}
+
+	lvl, msg, keep = FormatStreamLine(`{"type":"error","error":"rate limit exceeded"}`)
+	if !keep || lvl != "error" || msg != "[ERR] rate limit exceeded" {
+		t.Fatalf("unexpected error format: lvl=%s msg=%q keep=%v", lvl, msg, keep)
+	}
+
+	_, _, keep = FormatStreamLine(`{"type":"ping"}`)
+	if keep {
+		t.Fatalf("expected ping frame to be dropped")
+	}
+}

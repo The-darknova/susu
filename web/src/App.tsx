@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { EvidenceManifest, QuotaResponse, StagesConfigResponse, Task, TaskEvent, TaskRun, TaskStatus } from "./types";
 
 const COLUMNS: Array<{ key: string; title: string; statuses: TaskStatus[] }> = [
@@ -26,6 +26,8 @@ export function App() {
   const [routingConfig, setRoutingConfig] = useState<StagesConfigResponse | null>(null);
   const [rejectNote, setRejectNote] = useState("");
   const [busyAction, setBusyAction] = useState(false);
+  const [liveEvents, setLiveEvents] = useState<TaskEvent[]>([]);
+  const consoleEndRef = useRef<HTMLDivElement | null>(null);
 
   const [newTitle, setNewTitle] = useState("");
   const [newGoal, setNewGoal] = useState("");
@@ -34,17 +36,22 @@ export function App() {
   const [newBuilder, setNewBuilder] = useState("agy");
 
   const refreshAll = async () => {
-    const [tRes, qRes, cRes] = await Promise.all([fetch("/api/tasks"), fetch("/api/quota"), fetch("/api/config")]);
-    if (tRes.ok) {
-      const data = await tRes.json();
-      setTasks(data.tasks || []);
-    }
-    if (qRes.ok) {
-      setQuota(await qRes.json());
-    }
-    if (cRes.ok) {
-      setRoutingConfig(await cRes.json());
-    }
+    void fetch("/api/tasks").then(async (r) => {
+      if (r.ok) {
+        const data = await r.json();
+        setTasks(data.tasks || []);
+      }
+    });
+    void fetch("/api/config").then(async (r) => {
+      if (r.ok) {
+        setRoutingConfig(await r.json());
+      }
+    });
+    void fetch("/api/quota").then(async (r) => {
+      if (r.ok) {
+        setQuota(await r.json());
+      }
+    });
   };
 
   const openTask = async (id: string) => {
@@ -81,15 +88,37 @@ export function App() {
     const es = new EventSource("/api/events");
     es.addEventListener("task_event", () => {
       void refreshAll();
-      if (selectedId) {
-        void openTask(selectedId);
-      }
     });
     return () => {
       window.clearInterval(timer);
       es.close();
     };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setLiveEvents([]);
+      return;
+    }
+    setLiveEvents([]);
+    const es = new EventSource(`/api/events?task_id=${encodeURIComponent(selectedId)}`);
+    es.addEventListener("task_event", (msg) => {
+      try {
+        const ev: TaskEvent = JSON.parse((msg as MessageEvent).data);
+        setLiveEvents((prev) => (prev.some((p) => p.id === ev.id) ? prev : [...prev.slice(-199), ev]));
+        void openTask(selectedId);
+      } catch {
+        // Ignore malformed SSE frame
+      }
+    });
+    return () => {
+      es.close();
+    };
   }, [selectedId]);
+
+  useEffect(() => {
+    consoleEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [liveEvents.length]);
 
   const grouped = useMemo(() => {
     const map: Record<string, Task[]> = {};
@@ -383,10 +412,44 @@ export function App() {
             )}
 
             <div className="section">
-              <h3>Recent Telemetry</h3>
-              <pre className="codebox">
-                {selectedDetail.events.map((e) => `[${e.stage}] ${e.message}`).join("\n") || "No events yet"}
-              </pre>
+              <div className="actions-row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
+                <h3 style={{ margin: 0 }}>Live Agent Console</h3>
+                {["PLANNING", "READY", "BUILDING", "VERIFYING", "STATIC_AUDIT", "LIVE_PROOF"].includes(selectedDetail.task.status) && (
+                  <button className="btn btn-danger" style={{ padding: "4px 10px", fontSize: 12 }} disabled={busyAction} onClick={() => void runAction("abort")}>
+                    Stop / Abort Worker
+                  </button>
+                )}
+              </div>
+              {selectedDetail.task.worktree_path && (
+                <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 6 }}>
+                  CLI attach: <code>factory attach {selectedDetail.task.id}</code> | Live watch: <code>factory watch {selectedDetail.task.id}</code>
+                </div>
+              )}
+              <div className="live-console">
+                {(liveEvents.length > 0 ? liveEvents : [...selectedDetail.events].reverse()).map((e) => {
+                  const cls =
+                    e.level === "error"
+                      ? "error"
+                      : e.level === "warn"
+                        ? "warn"
+                        : e.message.startsWith("[TOOL]")
+                          ? "tool"
+                          : e.message.startsWith("[DONE]")
+                            ? "done"
+                            : "";
+                  const ts = new Date(e.created_at).toLocaleTimeString([], { hour12: false });
+                  return (
+                    <div key={e.id} className={`log-line ${cls}`}>
+                      <span className="log-ts">{ts}</span>
+                      [{e.stage}] {e.message}
+                    </div>
+                  );
+                })}
+                {liveEvents.length === 0 && selectedDetail.events.length === 0 && (
+                  <div className="log-line" style={{ color: "var(--muted)" }}>Waiting for agent output...</div>
+                )}
+                <div ref={consoleEndRef} />
+              </div>
             </div>
 
             {selectedDetail.task.status === "HUMAN_GATE" && (
