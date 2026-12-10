@@ -430,18 +430,22 @@ func cmdConfig(args []string) error {
 		}
 		fmt.Printf("Quota policy: min_agy_pct=%d%% | max_concurrency=%d | max_fix_loops=%d\n",
 			cfg.Quota.MinAgyPct, cfg.Quota.MaxConcurrency, cfg.Quota.MaxFixLoops)
-		fmt.Println(strings.Repeat("-", 96))
-		fmt.Printf("%-14s %-28s %-28s %-18s\n", "STAGE", "PRIMARY", "FALLBACK", "CROSS-LAB")
-		fmt.Println(strings.Repeat("-", 96))
+		fmt.Println(strings.Repeat("-", 104))
+		fmt.Printf("%-14s %-34s %-28s %-18s\n", "STAGE", "PRIMARY", "FALLBACK", "CROSS-LAB")
+		fmt.Println(strings.Repeat("-", 104))
 		for _, stage := range []string{"planning", "building", "static_audit", "live_proof"} {
 			r := cfg.Stages[stage]
-			pri := fmt.Sprintf("%s/%s (%dt/%s)", r.Primary.Vendor, r.Primary.Model, r.Primary.MaxTurns, r.Primary.Timeout)
+			idle := r.Primary.IdleTimeout
+			if idle == "" {
+				idle = "4m"
+			}
+			pri := fmt.Sprintf("%s/%s (%dt/%s/idle %s)", r.Primary.Vendor, r.Primary.Model, r.Primary.MaxTurns, r.Primary.Timeout, idle)
 			fb := fmt.Sprintf("%s/%s", r.Fallback.Vendor, r.Fallback.Model)
 			cl := "-"
 			if r.CrossLabFallback.Vendor != "" {
 				cl = fmt.Sprintf("%s/%s", r.CrossLabFallback.Vendor, r.CrossLabFallback.Model)
 			}
-			fmt.Printf("%-14s %-28s %-28s %-18s\n", stage, pri, fb, cl)
+			fmt.Printf("%-14s %-34s %-28s %-18s\n", stage, pri, fb, cl)
 		}
 		return nil
 	default:

@@ -76,6 +76,7 @@ export interface StageTarget {
   model: string;
   max_turns: number;
   timeout: string;
+  idle_timeout?: string;
 }
 
 export interface StageRule {

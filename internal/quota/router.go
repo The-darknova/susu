@@ -9,12 +9,13 @@ import (
 
 // RoutePlan selects the runtime, model, and turn/timeout cap for a stage.
 type RoutePlan struct {
-	Vendor          store.AgentVendor
-	Model           string
-	MaxTurns        int
-	TimeoutDuration string
-	Reason          string
-	UsedFallback    bool
+	Vendor              store.AgentVendor
+	Model               string
+	MaxTurns            int
+	TimeoutDuration     string
+	IdleTimeoutDuration string
+	Reason              string
+	UsedFallback        bool
 }
 
 // Router chooses models across stages while enforcing YAML rules, quota floors, and cross-lab audit separation.
@@ -113,15 +114,20 @@ func planFromTarget(t StageTarget, reason string, usedFallback bool) RoutePlan {
 	}
 	timeout := t.Timeout
 	if timeout == "" {
-		timeout = "8m"
+		timeout = "20m"
+	}
+	idle := t.IdleTimeout
+	if idle == "" {
+		idle = "4m"
 	}
 	return RoutePlan{
-		Vendor:          t.Vendor,
-		Model:           t.Model,
-		MaxTurns:        maxTurns,
-		TimeoutDuration: timeout,
-		Reason:          reason,
-		UsedFallback:    usedFallback,
+		Vendor:              t.Vendor,
+		Model:               t.Model,
+		MaxTurns:            maxTurns,
+		TimeoutDuration:     timeout,
+		IdleTimeoutDuration: idle,
+		Reason:              reason,
+		UsedFallback:        usedFallback,
 	}
 }
 

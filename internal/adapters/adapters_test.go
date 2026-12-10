@@ -1,8 +1,11 @@
 package adapters
 
 import (
+	"context"
 	"encoding/json"
+	"os/exec"
 	"testing"
+	"time"
 )
 
 func TestExtractResultJSON(t *testing.T) {
@@ -34,5 +37,29 @@ func TestExtractEmbeddedFencedJSON(t *testing.T) {
 	}
 	if b.CommitMessage != "feat: x" {
 		t.Fatalf("unexpected commit message: %s", b.CommitMessage)
+	}
+}
+
+func TestWatchdogKillsHungProcess(t *testing.T) {
+	cmd := exec.Command("bash", "-c", "sleep 5")
+	start := time.Now()
+	_, _, _, idleTripped, _ := execWithWatchdog(context.Background(), cmd, 5*time.Second, 150*time.Millisecond, nil, nil)
+	elapsed := time.Since(start)
+	if !idleTripped {
+		t.Fatalf("expected idle watchdog to trip on hung sleep process")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("expected watchdog to kill hung process quickly, took %s", elapsed)
+	}
+}
+
+func TestWatchdogAllowsActiveProcess(t *testing.T) {
+	cmd := exec.Command("bash", "-c", "for i in 1 2 3 4; do echo tick; sleep 0.08; done")
+	lines, exitCode, _, idleTripped, err := execWithWatchdog(context.Background(), cmd, 5*time.Second, 200*time.Millisecond, nil, nil)
+	if idleTripped || exitCode != 0 || err != nil {
+		t.Fatalf("expected active process to finish cleanly: idleTripped=%v exit=%d err=%v", idleTripped, exitCode, err)
+	}
+	if len(lines) != 4 {
+		t.Fatalf("expected 4 tick lines, got %d", len(lines))
 	}
 }

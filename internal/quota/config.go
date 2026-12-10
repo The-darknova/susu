@@ -12,10 +12,11 @@ import (
 
 // StageTarget configures one model/runtime target for a pipeline stage.
 type StageTarget struct {
-	Vendor   store.AgentVendor `yaml:"vendor" json:"vendor"`
-	Model    string            `yaml:"model" json:"model"`
-	MaxTurns int               `yaml:"max_turns" json:"max_turns"`
-	Timeout  string            `yaml:"timeout" json:"timeout"`
+	Vendor      store.AgentVendor `yaml:"vendor" json:"vendor"`
+	Model       string            `yaml:"model" json:"model"`
+	MaxTurns    int               `yaml:"max_turns" json:"max_turns"`
+	Timeout     string            `yaml:"timeout" json:"timeout"`
+	IdleTimeout string            `yaml:"idle_timeout,omitempty" json:"idle_timeout,omitempty"`
 }
 
 // StageRule defines primary, fallback, and cross-lab fallback routing for one stage.
@@ -58,24 +59,24 @@ func DefaultStagesConfig() StagesConfig {
 		},
 		Stages: map[string]StageRule{
 			"planning": {
-				Primary:  StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 20, Timeout: "8m"},
-				Fallback: StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 15, Timeout: "8m"},
+				Primary:  StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 20, Timeout: "20m", IdleTimeout: "3m"},
+				Fallback: StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 15, Timeout: "20m", IdleTimeout: "3m"},
 			},
 			"building": {
-				Primary:  StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-neon", MaxTurns: 30, Timeout: "12m"},
-				Fallback: StageTarget{Vendor: store.AgentGrok, Model: "composer-2.5", MaxTurns: 30, Timeout: "12m"},
+				Primary:  StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-neon", MaxTurns: 30, Timeout: "35m", IdleTimeout: "4m"},
+				Fallback: StageTarget{Vendor: store.AgentGrok, Model: "composer-2.5", MaxTurns: 30, Timeout: "35m", IdleTimeout: "4m"},
 			},
 			"static_audit": {
 				EnforceCrossLab:  true,
-				Primary:          StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 16, Timeout: "8m"},
-				Fallback:         StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 16, Timeout: "8m"},
-				CrossLabFallback: StageTarget{Vendor: store.AgentGrok, Model: "claude-opus-5-5", MaxTurns: 16, Timeout: "8m"},
+				Primary:          StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
+				Fallback:         StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
+				CrossLabFallback: StageTarget{Vendor: store.AgentGrok, Model: "claude-opus-5-5", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
 			},
 			"live_proof": {
 				EnforceCrossLab:  true,
-				Primary:          StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 16, Timeout: "8m"},
-				Fallback:         StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 16, Timeout: "8m"},
-				CrossLabFallback: StageTarget{Vendor: store.AgentGrok, Model: "claude-opus-5-5", MaxTurns: 16, Timeout: "8m"},
+				Primary:          StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
+				Fallback:         StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
+				CrossLabFallback: StageTarget{Vendor: store.AgentGrok, Model: "claude-opus-5-5", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
 			},
 		},
 	}
@@ -180,6 +181,9 @@ func mergeTarget(base, over StageTarget) StageTarget {
 	}
 	if over.Timeout != "" {
 		base.Timeout = over.Timeout
+	}
+	if over.IdleTimeout != "" {
+		base.IdleTimeout = over.IdleTimeout
 	}
 	return base
 }

@@ -298,7 +298,7 @@ func (o *Orchestrator) runBuilding(ctx context.Context, t *store.Task) {
 		feedbackBlock += "\nHUMAN REVIEWER FEEDBACK (HIGHEST PRIORITY):\n" + t.HumanNote + "\n"
 	}
 	if t.LastError != "" {
-		feedbackBlock += "\nPREVIOUS FAILURE / AUDIT FINDINGS TO FIX:\n" + t.LastError + "\n"
+		feedbackBlock += "\nPREVIOUS FAILURE / AUDIT FINDINGS TO FIX:\n" + t.LastError + "\nFirst inspect `git status` and `git diff` in this worktree and continue from any valid partial work already present instead of discarding progress.\n"
 	}
 
 	prompt := fmt.Sprintf(`You are an autonomous Software Engineer working inside an isolated Git worktree at %s.
@@ -597,9 +597,10 @@ func (o *Orchestrator) invokeAgent(ctx context.Context, t *store.Task, stage str
 		WorkDir:         workDir,
 		Prompt:          prompt,
 		SchemaJSON:      schema,
-		MaxTurns:        plan.MaxTurns,
-		TimeoutDuration: plan.TimeoutDuration,
-		LogDir:          o.cfg.LogsRoot,
+		MaxTurns:            plan.MaxTurns,
+		TimeoutDuration:     plan.TimeoutDuration,
+		IdleTimeoutDuration: plan.IdleTimeoutDuration,
+		LogDir:              o.cfg.LogsRoot,
 		OnLine: func(line string) {
 			if strings.TrimSpace(line) != "" {
 				_ = o.store.AppendEvent(t.ID, "debug", stage, truncate(line, 240), "{}")

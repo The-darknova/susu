@@ -49,9 +49,10 @@ type RunRequest struct {
 	WorkDir         string
 	Prompt          string
 	SchemaJSON      string
-	MaxTurns        int
-	TimeoutDuration string
-	LogDir          string
+	MaxTurns            int
+	TimeoutDuration     string
+	IdleTimeoutDuration string
+	LogDir              string
 	OnLine          func(line string)
 }
 
