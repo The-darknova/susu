@@ -65,8 +65,7 @@ func DefaultVendors() map[string]VendorSpec {
 			Bin:          "grok",
 			DefaultModel: "composer-2.5",
 			Args:         []string{"-p", "{PROMPT}", "-m", "{MODEL}", "--output-format", "stream-json", "--max-turns", "{MAX_TURNS}", "--sandbox", "enabled", "--always-approve", "--cwd", "{WORKDIR}"},
-			SchemaFlag:   "--json-schema",
-			SchemaMode:   "inline",
+			SchemaMode:   "prompt",
 		},
 		"claude": {
 			Bin:          "claude",

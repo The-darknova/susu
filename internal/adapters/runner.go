@@ -123,8 +123,8 @@ func BuildVendorCommand(req RunRequest, schemaPath string) (*exec.Cmd, error) {
 		case store.AgentGrok:
 			bin = "grok"
 			argTemplates = []string{"-p", "{PROMPT}", "-m", "{MODEL}", "--output-format", "stream-json", "--max-turns", "{MAX_TURNS}", "--sandbox", "enabled", "--always-approve", "--cwd", "{WORKDIR}"}
-			schemaFlag = "--json-schema"
-			schemaMode = "inline"
+			schemaFlag = ""
+			schemaMode = "prompt"
 		default:
 			return nil, fmt.Errorf("vendor %q has no bin template configured in stages.yaml", req.Vendor)
 		}
@@ -296,7 +296,31 @@ func ExtractResultJSON(lines []string) string {
 			continue
 		}
 
-		// Pattern 1: {"structured_output": {...}} or {"result": {...}}
+		// Pattern 0: agy stream-json {"event":"result","result":{"status":"SUCCESS","response":"<json>"}}
+		if ev, _ := obj["event"].(string); ev == "result" {
+			if resMap, ok := obj["result"].(map[string]any); ok {
+				for _, key := range []string{"structured_output", "response", "output"} {
+					if val, exists := resMap[key]; exists && val != nil {
+						if raw, ok := marshalIfValidObject(val); ok {
+							return raw
+						}
+					}
+				}
+			}
+		}
+		if ev, _ := obj["event"].(string); ev == "step_update" {
+			if su, ok := obj["step_update"].(map[string]any); ok {
+				if st, _ := su["step_type"].(string); st == "agent_response" {
+					if td, _ := su["text_delta"].(string); td != "" {
+						if candidate := extractEmbeddedJSON(td); candidate != "" {
+							return candidate
+						}
+					}
+				}
+			}
+		}
+
+		// Pattern 1: {"structured_output": {...}} or {"output": {...}} or {"data": {...}}
 		for _, key := range []string{"structured_output", "output", "data"} {
 			if val, ok := obj[key]; ok && val != nil {
 				if raw, ok := marshalIfValidObject(val); ok {

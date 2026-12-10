@@ -267,6 +267,10 @@ USER GOAL:
 
 PROJECT TYPE HINT: %s
 
+RULES:
+- Stay strictly read-only and fast during PLANNING: inspect directory layout, package/cargo manifests, and only the relevant source files.
+- Do NOT run full builds, test suites, or linters during PLANNING (those run in VERIFYING).
+
 Return STRICT JSON matching the schema:
 - summary: concise implementation plan
 - project_type: "web", "api", or "cli"

@@ -29,6 +29,11 @@ func FormatStreamLine(rawLine string) (level string, formatted string, keep bool
 		return "debug", trimmed, true
 	}
 
+	// Handle agy stream-json event envelopes: {"event":"init"|"step_update"|"result", ...}
+	if ev, _ := obj["event"].(string); ev != "" {
+		return formatAgyEvent(ev, obj)
+	}
+
 	typ, _ := obj["type"].(string)
 	typLower := strings.ToLower(typ)
 
@@ -60,7 +65,7 @@ func FormatStreamLine(rawLine string) (level string, formatted string, keep bool
 		return "info", "[TOOL] " + name, true
 	}
 
-	// Nested Anthropic/Claude/AGY assistant message content array
+	// Nested Anthropic/Claude/Grok assistant message content array
 	if msgObj, ok := obj["message"].(map[string]any); ok {
 		if contentArr, ok := msgObj["content"].([]any); ok {
 			for _, item := range contentArr {
@@ -96,6 +101,64 @@ func FormatStreamLine(rawLine string) (level string, formatted string, keep bool
 		return "info", "[OUT] " + clip(txt, 220), true
 	}
 
+	return "", "", false
+}
+
+func formatAgyEvent(ev string, obj map[string]any) (string, string, bool) {
+	switch ev {
+	case "init":
+		if initObj, ok := obj["init"].(map[string]any); ok {
+			model, _ := initObj["model"].(string)
+			cwd, _ := initObj["cwd"].(string)
+			return "info", fmt.Sprintf("[INIT] %s in %s", model, cwd), true
+		}
+	case "step_update":
+		su, ok := obj["step_update"].(map[string]any)
+		if !ok {
+			return "", "", false
+		}
+		stepType, _ := su["step_type"].(string)
+		state, _ := su["state"].(string)
+		switch stepType {
+		case "tool":
+			name, _ := su["tool_name"].(string)
+			if state == "ACTIVE" {
+				var preview string
+				if info, ok := su["tool_info"].(map[string]any); ok {
+					preview = compactValue(info["parameters"])
+				}
+				if preview != "" {
+					return "info", fmt.Sprintf("[TOOL] %s %s", name, preview), true
+				}
+				return "info", "[TOOL] " + name, true
+			}
+			if state == "ERROR" {
+				return "error", fmt.Sprintf("[ERR] tool %s failed", name), true
+			}
+			return "", "", false
+		case "agent_response":
+			if state != "DONE" {
+				return "", "", false
+			}
+			if td, _ := su["text_delta"].(string); strings.TrimSpace(td) != "" {
+				return "info", "[OUT] " + clip(td, 220), true
+			}
+			if usage, ok := su["usage"].(map[string]any); ok {
+				if tot, ok := usage["total_tokens"].(float64); ok && tot > 0 {
+					return "debug", fmt.Sprintf("[THINK] step %.0f tokens", tot), true
+				}
+			}
+		}
+		return "", "", false
+	case "result":
+		status := "SUCCESS"
+		if resObj, ok := obj["result"].(map[string]any); ok {
+			if st, _ := resObj["status"].(string); st != "" {
+				status = st
+			}
+		}
+		return "info", "[DONE] " + status, true
+	}
 	return "", "", false
 }
 

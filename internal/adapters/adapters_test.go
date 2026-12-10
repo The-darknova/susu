@@ -149,4 +149,33 @@ func TestFormatStreamLine(t *testing.T) {
 	if keep {
 		t.Fatalf("expected ping frame to be dropped")
 	}
+
+	// Real agy stream-json envelopes
+	lvl, msg, keep = FormatStreamLine(`{"event":"init","init":{"model":"gemini-4-neon-high","cwd":"/tmp/demo"}}`)
+	if !keep || lvl != "info" || msg != "[INIT] gemini-4-neon-high in /tmp/demo" {
+		t.Fatalf("unexpected agy init format: lvl=%s msg=%q keep=%v", lvl, msg, keep)
+	}
+	lvl, msg, keep = FormatStreamLine(`{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"tool","tool_name":"read_file","tool_info":{"parameters":{"Path":"/tmp/a.go"}}}}`)
+	if !keep || lvl != "info" || msg != `[TOOL] read_file {"Path":"/tmp/a.go"}` {
+		t.Fatalf("unexpected agy tool format: lvl=%s msg=%q keep=%v", lvl, msg, keep)
+	}
+	_, _, keep = FormatStreamLine(`{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"tool","tool_name":"read_file"}}`)
+	if keep {
+		t.Fatalf("expected agy DONE duplicate tool frame to be skipped")
+	}
+}
+
+func TestExtractAgyRealResultEvent(t *testing.T) {
+	lines := []string{
+		`{"event":"init","init":{"model":"gemini-4-neon-high"}}`,
+		`{"event":"result","result":{"status":"SUCCESS","response":"{\"summary\":\"Add light theme\",\"project_type\":\"web\",\"acceptance_criteria\":[\"Works\"],\"owned_files\":[\"ui/src/App.tsx\"],\"verify_commands\":[\"pnpm build\"],\"dev_command\":\"pnpm dev --port {PORT}\",\"dev_ready_url\":\"http://127.0.0.1:{PORT}\",\"e2e_instructions\":\"Open page\"}"}}`,
+	}
+	raw := ExtractResultJSON(lines)
+	var spec TaskSpec
+	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
+		t.Fatalf("unmarshal agy TaskSpec failed: %v (raw=%s)", err, raw)
+	}
+	if spec.Summary != "Add light theme" || spec.ProjectType != "web" {
+		t.Fatalf("unexpected TaskSpec: %+v", spec)
+	}
 }
