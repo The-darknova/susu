@@ -444,7 +444,7 @@ export function App() {
                       <td><strong>{stageKey}</strong></td>
                       <td>{r.primary.vendor}/{r.primary.model}</td>
                       <td>{r.fallback.vendor}/{r.fallback.model}</td>
-                      <td>{r.cross_lab_fallback ? `${r.cross_lab_fallback.vendor}/${r.cross_lab_fallback.model}` : r.enforce_cross_lab ? "enforced" : "-"}</td>
+                      <td>{r.cross_lab_fallback?.vendor ? `${r.cross_lab_fallback.vendor}/${r.cross_lab_fallback.model}` : r.enforce_cross_lab ? "enforced" : "-"}</td>
                       <td>{r.primary.max_turns}t / {r.primary.timeout}</td>
                     </tr>
                   );
