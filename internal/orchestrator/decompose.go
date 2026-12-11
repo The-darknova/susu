@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/danny/susu/internal/adapters"
+	"github.com/The-darknova/susu/internal/adapters"
 )
 
 const maxPlannedSubtasks = 6

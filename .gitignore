@@ -6,6 +6,7 @@ runners/node_modules/
 *.db
 *.db-shm
 *.db-wal
-.factory/
+.susu/
 *.log
 /tmp/
+web/tsconfig.tsbuildinfo

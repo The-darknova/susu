@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/danny/susu/internal/adapters"
-	"github.com/danny/susu/internal/orchestrator"
-	"github.com/danny/susu/internal/quota"
-	"github.com/danny/susu/internal/store"
-	"github.com/danny/susu/internal/worktree"
+	"github.com/The-darknova/susu/internal/adapters"
+	"github.com/The-darknova/susu/internal/orchestrator"
+	"github.com/The-darknova/susu/internal/quota"
+	"github.com/The-darknova/susu/internal/store"
+	"github.com/The-darknova/susu/internal/worktree"
 )
 
 // Server exposes the REST/SSE API and embedded Web Board UI.

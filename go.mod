@@ -1,4 +1,4 @@
-module github.com/danny/susu
+module github.com/The-darknova/susu
 
 go 1.27.4
 

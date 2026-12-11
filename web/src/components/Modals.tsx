@@ -129,7 +129,7 @@ export function NewTaskModal({
             required={newKind === "coding"}
             value={newRepo}
             onChange={(e) => onRepoChange(e.target.value)}
-            placeholder="/home/danny/allprojects/... (leave blank for non-repo tasks)"
+            placeholder="/path/to/your/repo (leave blank for non-repo tasks)"
           />
         </label>
 

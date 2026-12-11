@@ -1,6 +1,6 @@
-# susu
+# Susu
 
-Autonomous multi-agent software engineering orchestrator built in Go + embedded React/Vite. It coordinates any CLI coding agent (`agy`, `grok`, `claude`, `codex`, `pi`, `omp`, `opencode`, or custom CLIs) across isolated Git worktrees, enforces hard quota limits and idle watchdogs in code, runs cross-lab adversarial code and real-Chromium visual audits, and hands you a fail-closed video + screenshot evidence bundle for final PR approval.
+*Susu* (from Ewe, Togo: *"thought, mind, reflection, plan"*) is a local-first, Planner-routed autonomous multi-agent task engine built in Go + embedded React/Vite. Drop any natural-language goal (`quick`, `research`, `docs`, `system_ops`, or `coding`), and Susu routes it through a structured Planner -> Runners -> optional Cross-Lab Auditor -> Interactive Human Gate pipeline with isolated Git worktrees, fail-closed evidence verification, and code-enforced governance.
 
 ---
 
@@ -65,33 +65,47 @@ Autonomous multi-agent software engineering orchestrator built in Go + embedded 
 
 ## Installation & Quick Start
 
-### Prerequisites
-- Go `1.27+`
-- Bun `1.4+`
-- `git`, `gh` (authenticated for PR creation), `ffmpeg`, `ffprobe`, Chromium (`/usr/sbin/chromium` or Playwright cache)
-- `agent-browser` CLI (`bun add -g agent-browser`)
-- At least one configured coding CLI (`agy`, `grok`, `claude`, `codex`, `pi`, `omp`, `opencode`)
+### Platform Support
+- **Linux (Primary)**: Full support, including `systemd --user` (`susu service`), `pkexec` privileged-action gating, and desktop `notify-send` alerts.
+- **macOS / Other Unix**: Core daemon (`susu serve`), CLI (`susu add`, `validate`, `instruct`), isolated worktrees, and Web Control Board run anywhere Go `1.27+` and Bun `1.4+` are installed (excluding Linux-specific `systemd --user`, `pkexec`, and `notify-send` integrations).
 
-### Build, Install & Verify
+### Prerequisites
+- **Required**:
+  - Go `1.27+` (pure-Go SQLite via `modernc.org/sqlite`, zero CGO required)
+  - Bun `1.4+`
+  - `git`
+  - At least one CLI agent (`agy`, `grok`, `claude`, `codex`, `pi`, `omp`, `opencode`, or a custom CLI configured under `vendors:` in `~/.config/susu/stages.yaml`)
+- **Optional (for PR workflows and live Chromium/video proof)**:
+  - `gh` (authenticated GitHub CLI for PR/gist actions)
+  - `ffmpeg` and `ffprobe`
+  - Chromium (`/usr/sbin/chromium` or Playwright cache) + `agent-browser` CLI (`bun add -g agent-browser`)
+
+### Clone, Build & Install
 
 ```sh
+git clone https://github.com/The-darknova/susu.git
+cd susu
 make check          # Runs go vet, tsc --noEmit, go test -race ./..., and builds bin/susu
 make install        # Symlinks bin/susu -> ~/.local/bin/susu and installs the susu skill
-susu doctor      # Verifies all binaries, Playwright runner, and agy usage telemetry
+susu doctor         # Verifies binaries, Playwright runner, and configured vendor CLIs
 ```
 
-`make install` installs both `~/.local/bin/susu` and the bundled `susu` skill at `~/.agents/skills/susu`, allowing any AI agent (`agy`, `grok`, etc.) to control the orchestrator in natural language.
+`make install` installs both `~/.local/bin/susu` and the bundled `susu` skill at `~/.agents/skills/susu`, allowing agent sessions to operate Susu in natural language.
 
-### Start the Daemon & Dispatch a Task
+### Configure Your Agent Vendors & Start
+
+Initialize `~/.config/susu/stages.yaml` and swap the default `agy` / `grok` stages to any CLI you use (`claude`, `codex`, `opencode`, etc.):
 
 ```sh
+susu config init
 susu serve --port 4310
 ```
 
-Open the Web Control Board at `http://127.0.0.1:4310`, or dispatch from your terminal:
+Open the Web Control Board at `http://127.0.0.1:4310`, or dispatch any task from your terminal:
 
 ```sh
-susu add "Add dark mode toggle with persistent state" --repo ~/allprojects/my-app --type web
+susu add "Add dark mode toggle with persistent state" --repo ~/allprojects/my-app --kind coding --type web
+susu add "Compare SQLite WAL vs rollback journal for single-writer daemons" --kind research
 ```
 
 ---
@@ -102,15 +116,18 @@ susu add "Add dark mode toggle with persistent state" --repo ~/allprojects/my-ap
 | :--- | :--- |
 | `susu serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20] [--runner <path>]` | Start the orchestrator daemon, API, SSE stream, and embedded Web Board. |
 | `susu service [install\|uninstall\|start\|stop\|restart\|status\|logs] [--port 4310]` | Manage the `systemd --user` background daemon (`~/.config/systemd/user/susu.service`). |
-| `susu add "<goal>" --repo <path> [--title "..."] [--type auto\|web\|api\|cli] [--priority 1-5] [--builder <vendor>] [--depends-on id1,id2] [--timeout-profile standard\|extended\|unlimited]` | Queue a new task card (optionally waiting for parent tasks or overriding timeout profile). |
+| `susu add "<goal>" [--repo <path>] [--kind auto\|quick\|research\|docs\|system_ops\|coding] [--title "..."] [--type auto\|web\|api\|cli] [--priority 1-5] [--builder <vendor>] [--depends-on id1,id2] [--timeout-profile standard\|extended\|unlimited]` | Queue any universal or repository task card (`--repo` is required for `coding` tasks and optional otherwise). |
 | `susu status` | Show live `agy` quota summary and all task statuses. |
 | `susu inspect <task-id>` | Print full task JSON, spec, run history (with token counts), and verified evidence manifest. |
 | `susu watch [task-id] [--server http://127.0.0.1:4310]` | Stream formatted live agent activity (`[TOOL]`, `[OUT]`, `[ERR]`, `[DONE]`) via SSE, or read the latest offline `.jsonl` log. |
 | `susu attach <task-id>` | Attach to the task's isolated worktree via `herdr-core` (`hc`) or open an interactive `$SHELL`. |
+| `susu validate <task-id>` | Validate a `HUMAN_GATE` task and promote it cleanly to `DONE`. |
+| `susu instruct <task-id> "<instruction>"` | Send a free-text instruction to the Planner at `HUMAN_GATE` (direct reply, finalizer action, or replan loop). |
 | `susu approve <task-id>` | Push the verified branch, open a GitHub PR (`gh pr create`), clean up the worktree, and mark `MERGED`. |
 | `susu reject <task-id> --note "<feedback>"` | Return a `HUMAN_GATE` or `BLOCKED` card to `BUILDING` with your instructions. |
 | `susu retry <task-id>` | Reset fix loops and retry a `BLOCKED` card. |
 | `susu abort <task-id>` | Cancel an active/parked card and remove its worktree. |
+| `susu rm <task-id>` | Remove a finished card (`DONE`, `MERGED`, or `CANCELLED`). |
 | `susu pause` / `susu resume` | Pause or resume new task dispatches fleet-wide. |
 | `susu config [show\|init] [--config <path>] [--repo <path>]` | Initialize `~/.config/susu/stages.yaml` or inspect active stage routing and installed vendors. |
 | `susu doctor` | Verify configured vendor binaries, `agent-browser`, Chromium, `ffmpeg`, `ffprobe`, `gh`, `git`, `bun`, and `agy usage`. |
@@ -244,4 +261,18 @@ make lint        # Run go vet ./... and bunx tsc --noEmit
 make check       # Full lint + test + build gate
 ```
 
-See [AGENTS.md](./AGENTS.md), [docs/ROADMAP.md](./docs/ROADMAP.md), and [docs/adr/0001-initial-architecture.md](./docs/adr/0001-initial-architecture.md) for engineering notes and ADRs.
+See [AGENTS.md](./AGENTS.md), [docs/ROADMAP.md](./docs/ROADMAP.md), [docs/adr/0001-initial-architecture.md](./docs/adr/0001-initial-architecture.md), and [docs/adr/0002-universal-task-engine.md](./docs/adr/0002-universal-task-engine.md) for engineering notes and ADRs.
+
+---
+
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for prerequisites, testing guidelines, and `make check` instructions.
+
+## Security
+
+Please report security issues privately via GitHub Security Advisories as described in [SECURITY.md](./SECURITY.md).
+
+## License
+
+Licensed under the [MIT License](./LICENSE).

@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/danny/susu/internal/store"
+	"github.com/The-darknova/susu/internal/store"
 )
 
 // Run executes any configured CLI coding agent headlessly with structured JSON schema output,

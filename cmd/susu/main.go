@@ -18,12 +18,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/danny/susu/internal/adapters"
-	ghclient "github.com/danny/susu/internal/github"
-	"github.com/danny/susu/internal/orchestrator"
-	"github.com/danny/susu/internal/quota"
-	"github.com/danny/susu/internal/server"
-	"github.com/danny/susu/internal/store"
+	"github.com/The-darknova/susu/internal/adapters"
+	ghclient "github.com/The-darknova/susu/internal/github"
+	"github.com/The-darknova/susu/internal/orchestrator"
+	"github.com/The-darknova/susu/internal/quota"
+	"github.com/The-darknova/susu/internal/server"
+	"github.com/The-darknova/susu/internal/store"
 )
 
 func main() {

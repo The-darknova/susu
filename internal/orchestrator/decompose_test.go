@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/danny/susu/internal/adapters"
-	"github.com/danny/susu/internal/store"
+	"github.com/The-darknova/susu/internal/adapters"
+	"github.com/The-darknova/susu/internal/store"
 )
 
 func TestTopoSortSubtasks(t *testing.T) {

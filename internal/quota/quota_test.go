@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/danny/susu/internal/store"
+	"github.com/The-darknova/susu/internal/store"
 )
 
 func TestParseAgyUsageAndFloor(t *testing.T) {

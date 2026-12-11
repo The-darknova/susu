@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/danny/susu/internal/store"
+	"github.com/The-darknova/susu/internal/store"
 	"gopkg.in/yaml.v3"
 )
 

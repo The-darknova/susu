@@ -1,6 +1,6 @@
 package adapters
 
-import "github.com/danny/susu/internal/store"
+import "github.com/The-darknova/susu/internal/store"
 
 // PlannedSubtask describes one atomic child card proposed by the Planner when decomposing a large task.
 type PlannedSubtask struct {

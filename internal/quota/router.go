@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/danny/susu/internal/store"
+	"github.com/The-darknova/susu/internal/store"
 )
 
 // RoutePlan selects the runtime, model, and turn/timeout cap for a stage.

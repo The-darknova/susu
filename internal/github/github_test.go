@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/danny/susu/internal/adapters"
-	"github.com/danny/susu/internal/proof"
-	"github.com/danny/susu/internal/store"
+	"github.com/The-darknova/susu/internal/adapters"
+	"github.com/The-darknova/susu/internal/proof"
+	"github.com/The-darknova/susu/internal/store"
 )
 
 func TestParseIssueRef(t *testing.T) {
@@ -24,9 +24,9 @@ func TestParseIssueRef(t *testing.T) {
 	}{
 		{"42", true, "#42", "#42", "42", ""},
 		{"#42", true, "#42", "#42", "42", ""},
-		{"danny/susu#17", true, "danny/susu#17", "danny/susu#17", "17", "danny/susu"},
-		{"https://github.com/danny/susu/issues/99", true, "https://github.com/danny/susu/issues/99", "danny/susu#99", "https://github.com/danny/susu/issues/99", "danny/susu"},
-		{"https://github.com/danny/susu/issues/99/?foo=1#issuecomment-2", true, "https://github.com/danny/susu/issues/99", "danny/susu#99", "https://github.com/danny/susu/issues/99", "danny/susu"},
+		{"The-darknova/susu#17", true, "The-darknova/susu#17", "The-darknova/susu#17", "17", "The-darknova/susu"},
+		{"https://github.com/The-darknova/susu/issues/99", true, "https://github.com/The-darknova/susu/issues/99", "The-darknova/susu#99", "https://github.com/The-darknova/susu/issues/99", "The-darknova/susu"},
+		{"https://github.com/The-darknova/susu/issues/99/?foo=1#issuecomment-2", true, "https://github.com/The-darknova/susu/issues/99", "The-darknova/susu#99", "https://github.com/The-darknova/susu/issues/99", "The-darknova/susu"},
 		{"", false, "", "", "", ""},
 		{"#0", false, "", "", "", ""},
 		{"not-an-issue", false, "", "", "", ""},
@@ -171,12 +171,12 @@ func TestFormatters(t *testing.T) {
 		Runs: []store.TaskRun{
 			{Stage: "BUILDING", Agent: "agy", Model: "gemini-4-neon", ExitCode: 0, DurationMS: 5000, TotalTokens: 1500},
 		},
-		GistURL: "https://gist.github.com/danny/abc",
+		GistURL: "https://gist.github.com/The-darknova/abc",
 		UploadedScreenshots: []UploadedImage{
-			{Name: "Desktop", Path: "01-desktop.png", Note: "Dark mode active", RawURL: "https://gist.githubusercontent.com/danny/abc/raw/sha/01-desktop.png"},
+			{Name: "Desktop", Path: "01-desktop.png", Note: "Dark mode active", RawURL: "https://gist.githubusercontent.com/The-darknova/abc/raw/sha/01-desktop.png"},
 		},
 	})
-	if !strings.Contains(evComment, "![Desktop](https://gist.githubusercontent.com/danny/abc/raw/sha/01-desktop.png)") ||
+	if !strings.Contains(evComment, "![Desktop](https://gist.githubusercontent.com/The-darknova/abc/raw/sha/01-desktop.png)") ||
 		!strings.Contains(evComment, "<summary>Verify Commands (1)</summary>") ||
 		!strings.Contains(evComment, "<summary>Stage Runs (1)</summary>") {
 		t.Fatalf("unexpected evidence comment:\n%s", evComment)
@@ -195,7 +195,7 @@ func TestFormatters(t *testing.T) {
 
 	issueReady := FormatIssuePRReadyComment(IssuePRCommentInput{
 		TaskID:  "t-1234",
-		PRURL:   "https://github.com/danny/susu/pull/10",
+		PRURL:   "https://github.com/The-darknova/susu/pull/10",
 		HeadSHA: "abcdef12",
 		Summary: "All checks green",
 		Manifest: &proof.EvidenceManifest{
@@ -203,7 +203,7 @@ func TestFormatters(t *testing.T) {
 			Screenshots: []proof.ScreenshotEntry{{Path: "01.png"}},
 		},
 	})
-	if !strings.Contains(issueReady, "Pull Request Ready") || !strings.Contains(issueReady, "https://github.com/danny/susu/pull/10") {
+	if !strings.Contains(issueReady, "Pull Request Ready") || !strings.Contains(issueReady, "https://github.com/The-darknova/susu/pull/10") {
 		t.Fatalf("unexpected issue ready comment:\n%s", issueReady)
 	}
 }
@@ -277,7 +277,7 @@ func TestUploadScreenshotsToGist(t *testing.T) {
 
 	c := NewWithExec(func(ctx context.Context, dir, name string, args ...string) (string, error) {
 		if name == "gh" && len(args) >= 2 && args[0] == "gist" && args[1] == "create" {
-			return "https://gist.github.com/danny/gist123\n", nil
+			return "https://gist.github.com/The-darknova/gist123\n", nil
 		}
 		if name == "git" && len(args) >= 1 && args[0] == "clone" {
 			cloneDir := args[2]
@@ -295,10 +295,10 @@ func TestUploadScreenshotsToGist(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UploadScreenshotsToGist error: %v", err)
 	}
-	if gistURL != "https://gist.github.com/danny/gist123" {
+	if gistURL != "https://gist.github.com/The-darknova/gist123" {
 		t.Fatalf("unexpected gistURL: %q", gistURL)
 	}
-	if len(imgs) != 1 || imgs[0].RawURL != fmt.Sprintf("https://gist.githubusercontent.com/danny/gist123/raw/deadbeef123456/01-desktop.png") {
+	if len(imgs) != 1 || imgs[0].RawURL != fmt.Sprintf("https://gist.githubusercontent.com/The-darknova/gist123/raw/deadbeef123456/01-desktop.png") {
 		t.Fatalf("unexpected uploaded images: %+v", imgs)
 	}
 }

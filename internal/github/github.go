@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/danny/susu/internal/adapters"
-	"github.com/danny/susu/internal/proof"
-	"github.com/danny/susu/internal/store"
+	"github.com/The-darknova/susu/internal/adapters"
+	"github.com/The-darknova/susu/internal/proof"
+	"github.com/The-darknova/susu/internal/store"
 )
 
 const (

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/danny/susu/internal/orchestrator"
-	"github.com/danny/susu/internal/store"
+	"github.com/The-darknova/susu/internal/orchestrator"
+	"github.com/The-darknova/susu/internal/store"
 )
 
 func TestServerTasksAndMediaRangeSafety(t *testing.T) {
