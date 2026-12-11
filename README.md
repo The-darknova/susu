@@ -100,11 +100,11 @@ factory add "Add dark mode toggle with persistent state" --repo ~/allprojects/my
 
 | Command | Description |
 | :--- | :--- |
-| `factory serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20]` | Start the orchestrator daemon, API, SSE stream, and embedded Web Board. |
-| `factory service [install\|uninstall\|start\|stop\|restart\|status\|logs]` | Manage the `systemd --user` background daemon (`~/.config/systemd/user/agent-factory.service`). |
-| `factory add "<goal>" --repo <path> [--title "..."] [--type auto\|web\|api\|cli] [--priority 1-5] [--builder <vendor>] [--depends-on id1,id2]` | Queue a new task card (optionally waiting for parent tasks to merge). |
+| `factory serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20] [--runner <path>]` | Start the orchestrator daemon, API, SSE stream, and embedded Web Board. |
+| `factory service [install\|uninstall\|start\|stop\|restart\|status\|logs] [--port 4310]` | Manage the `systemd --user` background daemon (`~/.config/systemd/user/agent-factory.service`). |
+| `factory add "<goal>" --repo <path> [--title "..."] [--type auto\|web\|api\|cli] [--priority 1-5] [--builder <vendor>] [--depends-on id1,id2] [--timeout-profile standard\|extended\|unlimited]` | Queue a new task card (optionally waiting for parent tasks or overriding timeout profile). |
 | `factory status` | Show live `agy` quota summary and all task statuses. |
-| `factory inspect <task-id>` | Print full task JSON, spec, run history, and verified evidence manifest. |
+| `factory inspect <task-id>` | Print full task JSON, spec, run history (with token counts), and verified evidence manifest. |
 | `factory watch [task-id] [--server http://127.0.0.1:4310]` | Stream formatted live agent activity (`[TOOL]`, `[OUT]`, `[ERR]`, `[DONE]`) via SSE, or read the latest offline `.jsonl` log. |
 | `factory attach <task-id>` | Attach to the task's isolated worktree via `herdr-core` (`hc`) or open an interactive `$SHELL`. |
 | `factory approve <task-id>` | Push the verified branch, open a GitHub PR (`gh pr create`), clean up the worktree, and mark `MERGED`. |
@@ -114,6 +114,15 @@ factory add "Add dark mode toggle with persistent state" --repo ~/allprojects/my
 | `factory pause` / `factory resume` | Pause or resume new task dispatches fleet-wide. |
 | `factory config [show\|init] [--config <path>] [--repo <path>]` | Initialize `~/.config/agent-factory/stages.yaml` or inspect active stage routing and installed vendors. |
 | `factory doctor` | Verify configured vendor binaries, `agent-browser`, Chromium, `ffmpeg`, `ffprobe`, `gh`, `git`, `bun`, and `agy usage`. |
+| `factory completion <bash\|zsh\|fish>` | Generate shell autocompletion script for Bash, Zsh, or Fish. |
+
+See [docs/CLI.md](./docs/CLI.md) for full flag documentation and shell completion setup:
+
+```sh
+# Bash / Zsh / Fish autocompletion
+source <(factory completion bash)
+factory completion fish > ~/.config/fish/completions/factory.fish
+```
 
 ---
 
@@ -130,7 +139,7 @@ Routing is hot-reloaded before every stage from:
 | Vendor | Default Model | Schema Mode | Key Behavior |
 | :--- | :--- | :--- | :--- |
 | `agy` | `gemini-4-neon` | `file` (`--json-schema`) | Runs with `--output-format stream-json --print-timeout {TIMEOUT} --sandbox` |
-| `grok` | `composer-2.5` | `inline` (`--json-schema`) | Runs with `--output-format stream-json --max-turns {MAX_TURNS} --sandbox enabled` |
+| `grok` | `composer-2.5` | `prompt` | Runs with `--output-format stream-json --max-turns {MAX_TURNS} --sandbox enabled` |
 | `claude` | `sonnet` | `inline` (`--json-schema`) | Runs with `--output-format stream-json --verbose --dangerously-skip-permissions` |
 | `codex` | `gpt-5-codex` | `prompt` | Runs `codex exec --model {MODEL} --full-auto {PROMPT}` |
 | `pi` | `default` | `prompt` | Runs `pi -p --mode json --model {MODEL} {PROMPT}` |
@@ -154,29 +163,35 @@ vendors:
 
 stages:
   planning:
-    primary:  { vendor: agy,  model: gemini-4-hydrogen-high, max_turns: 20, timeout: 20m, idle_timeout: 3m }
-    fallback: { vendor: grok, model: grok-4.7,               max_turns: 15, timeout: 20m, idle_timeout: 3m }
+    primary:  { vendor: agy,  model: gemini-4-hydrogen-high, max_turns: 20, timeout: 45m, idle_timeout: 8m }
+    fallback: { vendor: grok, model: grok-4.7,               max_turns: 15, timeout: 45m, idle_timeout: 8m }
 
   building:
-    primary:  { vendor: agy,  model: gemini-4-neon,          max_turns: 30, timeout: 35m, idle_timeout: 4m }
-    fallback: { vendor: grok, model: composer-2.5,           max_turns: 30, timeout: 35m, idle_timeout: 4m }
+    instructions: | # Optional custom role/rules prompt (editable via Web UI or YAML)
+      You are an autonomous Software Engineer working inside an isolated Git worktree.
+      Implement the task completely and cleanly (production-ready code, tests, no placeholders).
+    primary:  { vendor: agy,  model: gemini-4-neon,          max_turns: 30, timeout: 90m, idle_timeout: 10m }
+    fallback: { vendor: grok, model: composer-2.5,           max_turns: 30, timeout: 90m, idle_timeout: 10m }
 
   static_audit:
     enforce_cross_lab: true
-    primary:            { vendor: grok, model: grok-4.7,               max_turns: 16, timeout: 15m, idle_timeout: 3m }
-    fallback:           { vendor: agy,  model: gemini-4-hydrogen-high, max_turns: 16, timeout: 15m, idle_timeout: 3m }
-    cross_lab_fallback: { vendor: grok, model: claude-opus-5-5,        max_turns: 16, timeout: 15m, idle_timeout: 3m }
+    primary:            { vendor: grok, model: grok-4.7,               max_turns: 16, timeout: 45m, idle_timeout: 8m }
+    fallback:           { vendor: agy,  model: gemini-4-hydrogen-high, max_turns: 16, timeout: 45m, idle_timeout: 8m }
+    cross_lab_fallback: { vendor: grok, model: claude-opus-5-5,        max_turns: 16, timeout: 45m, idle_timeout: 8m }
 
   live_proof:
     enforce_cross_lab: true
-    primary:            { vendor: grok, model: grok-4.7,               max_turns: 16, timeout: 15m, idle_timeout: 3m }
-    fallback:           { vendor: agy,  model: gemini-4-hydrogen-high, max_turns: 16, timeout: 15m, idle_timeout: 3m }
-    cross_lab_fallback: { vendor: grok, model: claude-opus-5-5,        max_turns: 16, timeout: 15m, idle_timeout: 3m }
+    primary:            { vendor: grok, model: grok-4.7,               max_turns: 16, timeout: 45m, idle_timeout: 8m }
+    fallback:           { vendor: agy,  model: gemini-4-hydrogen-high, max_turns: 16, timeout: 45m, idle_timeout: 8m }
+    cross_lab_fallback: { vendor: grok, model: claude-opus-5-5,        max_turns: 16, timeout: 45m, idle_timeout: 8m }
 ```
 
-### Timeout & Idle Watchdog Behavior
-- **Activity Watchdog (`idle_timeout`)**: Resets whenever the agent emits stdout/stderr activity. Actively working builders can run all the way up to `timeout` (`35m` by default), while truly hung processes silent for `idle_timeout` (`4m`) are killed across their process group (`Setpgid: true`).
-- **Automatic Fallback**: If a primary agent fails, times out, or `agy` remaining quota drops below `min_agy_pct`, the orchestrator switches once to `fallback` and records the exact vendor/model in `task_runs`.
+### Timeout, Liveness Watchdog & Stage Instructions
+- **Activity Watchdog (`idle_timeout`)**: Resets on stdout/stderr lines AND shallow worktree file/index modifications (`latestWorktreeMod`), so long quiet test suites or builds stay alive. Emits a soft `[WARN]` at 50% idle and supports `"none"`/`"unlimited"`/`"0"` to disable.
+- **Graceful Termination (`SIGTERM` -> `SIGKILL`)**: On timeout or abort, sends `SIGTERM` to the process group with a 5-second grace window so the CLI flushes logs and token usage before falling back to `SIGKILL`.
+- **Per-Task Timeout Profiles**: Dispatch tasks with `--timeout-profile standard|extended|unlimited` (`1x`, `2x`, or disabled) via CLI or the Web UI **+ New Task** modal.
+- **Custom Stage Instructions**: Override per-stage role/rule instructions under `stages.<stage>.instructions` in `~/.config/agent-factory/stages.yaml`, `<repo>/.factory/stages.yaml`, or via the **Routing -> Stage Instructions** tab in the Web UI (dynamic goal, spec, diff, evidence, and JSON schemas remain enforced automatically).
+- **Automatic Fallback**: If a primary agent fails, times out, or `agy` remaining quota drops below `min_agy_pct`, the orchestrator switches once to `fallback` and records the exact vendor/model and token counts in `task_runs`.
 - **SHA-256 Cycle Breaker**: Hashes `(stage + normalized error + git diff hash)` on every failure. Repeating the exact same failure or exceeding `max_fix_loops` moves the card to `BLOCKED` and fires `notify-send`.
 
 ---
@@ -185,7 +200,7 @@ stages:
 
 Stage 5 (`LIVE_PROOF`) combines two real Chromium layers:
 1. **Deterministic Proof Runner (`runners/playwright-proof.ts`)**: For `web`, boots your app on an isolated ephemeral port (`4400-4499`), records a `1280x720` `.webm` video (transcoded to H.264 `.mp4` via `ffmpeg`), captures desktop (`1280x720`) + mobile (`390x844`) PNGs, saves `trace.zip` and `console_errors.json`, and writes `evidence.json` with SHA-256 digests. For `cli` and `api` tasks, captures real verification command outputs + live HTTP probe traces (`http_trace.json`) and renders a Chromium transcript proof PNG + `.mp4` video.
-2. **Exploratory QA (`agent-browser` CLI)**: The opposite-vendor Auditor inspects captured keyframe PNGs and can drive `agent-browser --executable-path /usr/sbin/chromium` interactively using compact accessibility refs (`@e1`, `@e2`).
+2. **Feature-Proof Verification (`agent-browser` CLI)**: The opposite-vendor Auditor is instructed to prove **what changed** (not just that the app boots). If the initial automated capture only shows the default landing state, the auditor exercises the changed flow in Chromium, saves feature-proof screenshots (`03-*.png`) or `feature-walkthrough.mp4` into the evidence directory, and `RegisterAdditionalEvidence` registers their SHA-256 digests into `evidence.json`.
 3. **Fail-Closed `ValidateEvidence`**: Refuses `HUMAN_GATE` promotion if `evidence.commit_sha != HEAD`, any file hash mismatches, `ffprobe` video duration `<= 0`, or browser console/5xx errors occurred.
 
 ---
@@ -193,11 +208,13 @@ Stage 5 (`LIVE_PROOF`) combines two real Chromium layers:
 ## Web Control Board & Live Agent Console
 
 Served at `http://127.0.0.1:4310`:
-- **Quota & Fleet HUD**: Live `agy` 5-hour and weekly quota bars, active worker count, global **Pause / Resume Fleet** switch, **Routing** config inspector modal, and **+ New Task** launcher.
+- **Living Telemetry HUD & Filters**: Live SSE connection pill (`LIVE`/`SYNCING`/`OFFLINE`), active worker equalizer, `AGY 5h` / `AGY Wk` / `Claude/GPT` quota gauges with reset tooltips, status KPI filter pills, live event ticker, search bar, **Pause motion** accessibility toggle, and custom SVG favicon.
+- **Routing & Stage Instructions Modal**: Tabbed inspector for **Models & Caps** and **Stage Instructions** (live edit/reset of `planning`, `building`, `static_audit`, and `live_proof` prompts).
 - **Task Drawer**:
+  - **Pipeline Stepper**: Visual 6-stage lifecycle tracker (`Intake` -> `Plan` -> `Build` -> `Verify & Audit` -> `Human Gate` -> `Merged`) plus copyable ID/branch/CLI pills.
   - **Live Agent Console**: Task-scoped SSE stream with color-coded `[TOOL]`, `[OUT]`, `[ERR]`, and `[DONE]` output plus a **Stop / Abort Worker** button for active workers.
-  - **Stage Run History**: Audit table showing every stage's `Agent`, `Model`, `Exit`, and `Duration`.
-  - **Human Gate Media Reviewer**: HTTP Range HTML5 `<video controls>` player, clickable keyframe screenshot gallery, `git diff` viewer, **Approve & Push PR**, **Request Changes**, and **Abort**.
+  - **Stage Run History**: Audit table showing every stage's `Agent`, `Model`, `Exit`, `Tokens` (with input/output/cache breakdown tooltip and total badge), and `Duration`.
+  - **Human Gate Media Reviewer**: HTTP Range HTML5 `<video controls>` player, clickable keyframe + feature-proof screenshot gallery, colorized `git diff` viewer, **Approve & Push PR**, **Request Changes**, and **Abort**.
 
 ---
 

@@ -29,20 +29,57 @@ type VideoEntry struct {
 	DurationSec float64 `json:"duration_sec"`
 }
 
-// EvidenceManifest is the fail-closed proof artifact written by Stage 6B.
+// ProposedActionEvidence records a privileged or destructive action proposed during system_ops.
+type ProposedActionEvidence struct {
+	ID        string `json:"id"`
+	Command   string `json:"command"`
+	Rationale string `json:"rationale"`
+	Risk      string `json:"risk"`
+	Rollback  string `json:"rollback,omitempty"`
+	Status    string `json:"status,omitempty"`
+}
+
+// ChecklistItem captures one Planner verification checklist result.
+type ChecklistItem struct {
+	Item   string `json:"item"`
+	Passed bool   `json:"passed"`
+	Notes  string `json:"notes,omitempty"`
+}
+
+// SubtaskEvidenceSummary summarizes one child task inside an aggregated parent evidence bundle.
+type SubtaskEvidenceSummary struct {
+	TaskID         string `json:"task_id"`
+	Title          string `json:"title"`
+	Status         string `json:"status"`
+	Summary        string `json:"summary,omitempty"`
+	ResultMarkdown string `json:"result_markdown,omitempty"`
+}
+
+// EvidenceManifest is the fail-closed proof artifact written for any task kind.
 type EvidenceManifest struct {
-	TaskID             string            `json:"task_id"`
-	CommitSHA          string            `json:"commit_sha"`
-	ProjectType        string            `json:"project_type"`
-	TargetURL          string            `json:"target_url"`
-	CapturedAt         time.Time         `json:"captured_at"`
-	Screenshots        []ScreenshotEntry `json:"screenshots"`
-	Video              *VideoEntry       `json:"video,omitempty"`
-	TracePath          string            `json:"trace_path,omitempty"`
-	ConsoleErrorsCount int               `json:"console_errors_count"`
-	NetworkErrorsCount int               `json:"network_errors_count"`
-	ConsoleErrorsPath  string            `json:"console_errors_path,omitempty"`
-	Checks             []string          `json:"checks"`
+	TaskID             string                   `json:"task_id"`
+	TaskKind           string                   `json:"task_kind,omitempty"`
+	CommitSHA          string                   `json:"commit_sha"`
+	ProjectType        string                   `json:"project_type"`
+	TargetURL          string                   `json:"target_url"`
+	CapturedAt         time.Time                `json:"captured_at"`
+	Screenshots        []ScreenshotEntry        `json:"screenshots"`
+	Video              *VideoEntry              `json:"video,omitempty"`
+	TracePath          string                   `json:"trace_path,omitempty"`
+	ConsoleErrorsCount int                      `json:"console_errors_count"`
+	NetworkErrorsCount int                      `json:"network_errors_count"`
+	ConsoleErrorsPath  string                   `json:"console_errors_path,omitempty"`
+	Checks             []string                 `json:"checks"`
+	Summary            string                   `json:"summary,omitempty"`
+	ResultMarkdown     string                   `json:"result_markdown,omitempty"`
+	Sources            []string                 `json:"sources,omitempty"`
+	ArtifactHashes     map[string]string        `json:"artifact_hashes,omitempty"`
+	CommandsRun        []CommandOutcome         `json:"commands_run,omitempty"`
+	ProposedActions    []ProposedActionEvidence `json:"proposed_actions,omitempty"`
+	ChecklistResults   []ChecklistItem          `json:"checklist_results,omitempty"`
+	SubtaskSummaries   []SubtaskEvidenceSummary `json:"subtask_summaries,omitempty"`
+	VerifySummary      string                   `json:"verify_summary,omitempty"`
+	TerminalOutputs    []CommandOutcome         `json:"terminal_outputs,omitempty"`
 }
 
 // LiveProofOptions configures booting and capturing runtime evidence.
@@ -116,14 +153,48 @@ func RunLiveProof(ctx context.Context, opts LiveProofOptions) (*EvidenceManifest
 		}
 	}
 
+	var (
+		manifest *EvidenceManifest
+		err      error
+	)
 	if opts.ProjectType == "cli" || targetURL == "" {
-		return runCLIOrAPIProof(ctx, opts, "cli", "local://cli")
+		manifest, err = runCLIOrAPIProof(ctx, opts, "cli", "local://cli")
+	} else if opts.ProjectType == "api" {
+		manifest, err = runCLIOrAPIProof(ctx, opts, "api", targetURL)
+	} else {
+		manifest, err = invokePlaywrightRunner(ctx, opts, "web", targetURL, "")
 	}
-	if opts.ProjectType == "api" {
-		return runCLIOrAPIProof(ctx, opts, "api", targetURL)
+	if err != nil {
+		return nil, err
 	}
 
-	return invokePlaywrightRunner(ctx, opts, "web", targetURL, "")
+	if opts.VerifySummary != "" || len(opts.VerifyOutcomes) > 0 {
+		manifest.VerifySummary = opts.VerifySummary
+		manifest.TerminalOutputs = opts.VerifyOutcomes
+		_ = writeTerminalOutputsFile(opts.EvidenceDir, opts.VerifySummary, opts.VerifyOutcomes)
+		if updated, mErr := json.MarshalIndent(manifest, "", "  "); mErr == nil {
+			_ = os.WriteFile(filepath.Join(opts.EvidenceDir, "evidence.json"), updated, 0o644)
+		}
+	}
+	return manifest, nil
+}
+
+func writeTerminalOutputsFile(evidenceDir, verifySummary string, outcomes []CommandOutcome) error {
+	if verifySummary == "" && len(outcomes) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	if verifySummary != "" {
+		b.WriteString("Verify Summary: " + verifySummary + "\n\n")
+	}
+	for _, out := range outcomes {
+		b.WriteString(fmt.Sprintf("$ %s (exit=%d, %dms)\n", out.Command, out.ExitCode, out.DurationMS))
+		if strings.TrimSpace(out.OutputTail) != "" {
+			b.WriteString(strings.TrimRight(out.OutputTail, "\n") + "\n")
+		}
+		b.WriteString("\n")
+	}
+	return os.WriteFile(filepath.Join(evidenceDir, "terminal_outputs.txt"), []byte(b.String()), 0o644)
 }
 
 func invokePlaywrightRunner(ctx context.Context, opts LiveProofOptions, mode, targetURL, transcriptPath string) (*EvidenceManifest, error) {

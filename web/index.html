@@ -3,6 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070a10" />
+    <script>
+      try {
+        var t = localStorage.getItem("agent-factory-theme");
+        var mode = t === "light" ? "light" : "dark";
+        document.documentElement.dataset.theme = mode;
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute("content", mode === "light" ? "#f1f5fb" : "#070a10");
+      } catch (e) {}
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Agent Factory - Control Board</title>
   </head>
   <body>

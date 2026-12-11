@@ -134,3 +134,78 @@ stages:
 		t.Fatalf("expected grok-4.7 runtime fallback, got %+v (ok=%v)", fb, ok)
 	}
 }
+
+func TestSaveAndOverrideStageInstructions(t *testing.T) {
+	tmp := t.TempDir()
+	globalCfg := filepath.Join(tmp, "stages.yaml")
+
+	if err := SaveStageInstructions(globalCfg, "building", "Custom builder rule: always run bun test."); err != nil {
+		t.Fatalf("save custom instructions: %v", err)
+	}
+	eff, err := LoadEffectiveConfig(globalCfg, "")
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	got := EffectiveStageInstructions(eff, "building")
+	if got != "Custom builder rule: always run bun test." {
+		t.Fatalf("unexpected custom instructions: %q", got)
+	}
+	if def := EffectiveStageInstructions(eff, "planning"); def != DefaultStageInstructions("planning") {
+		t.Fatalf("expected default planning instructions, got %q", def)
+	}
+
+	// Resetting to empty restores default
+	if err := SaveStageInstructions(globalCfg, "building", ""); err != nil {
+		t.Fatalf("reset instructions: %v", err)
+	}
+	eff2, err := LoadEffectiveConfig(globalCfg, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eff2.Stages["building"].Instructions != "" {
+		t.Fatalf("expected cleared override, got %q", eff2.Stages["building"].Instructions)
+	}
+	if EffectiveStageInstructions(eff2, "building") != DefaultStageInstructions("building") {
+		t.Fatalf("expected default instructions after reset")
+	}
+}
+
+func TestGitHubPolicyDefaultsAndOverride(t *testing.T) {
+	var zero GitHubPolicy
+	if !zero.ShouldCommentOnIssueClaim() || !zero.ShouldCommentOnIssuePR() || !zero.ShouldPostPREvidenceComment() || !zero.ShouldUploadEvidenceGist() {
+		t.Fatalf("expected zero GitHubPolicy helpers to default to true")
+	}
+
+	tmp := t.TempDir()
+	globalCfg := filepath.Join(tmp, "stages.yaml")
+	if err := EnsureDefaultConfig(globalCfg); err != nil {
+		t.Fatal(err)
+	}
+
+	repoDir := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repoDir, ".factory"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	overrideYAML := `
+github:
+  comment_on_issue_claim: false
+  upload_evidence_gist: false
+`
+	if err := os.WriteFile(filepath.Join(repoDir, ".factory", "stages.yaml"), []byte(overrideYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	eff, err := LoadEffectiveConfig(globalCfg, repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eff.GitHub.ShouldCommentOnIssueClaim() {
+		t.Fatalf("expected comment_on_issue_claim=false from repo override")
+	}
+	if eff.GitHub.ShouldUploadEvidenceGist() {
+		t.Fatalf("expected upload_evidence_gist=false from repo override")
+	}
+	if !eff.GitHub.ShouldCommentOnIssuePR() || !eff.GitHub.ShouldPostPREvidenceComment() {
+		t.Fatalf("expected unset github policy fields to remain true")
+	}
+}

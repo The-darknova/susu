@@ -1,14 +1,54 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { EvidenceManifest, QuotaResponse, StagesConfigResponse, Task, TaskEvent, TaskRun, TaskStatus } from "./types";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  IconCheckCircle,
+  IconCompass,
+  IconCpu,
+  IconFlag,
+  IconInbox,
+  IconShield
+} from "./components/Icons";
+import { BinaryWaveBackdrop } from "./components/BinaryWaveBackdrop";
+import { NewTaskModal, RoutingModal } from "./components/Modals";
+import { TaskCard } from "./components/TaskCard";
+import { TaskDrawer } from "./components/TaskDrawer";
+import { TelemetryStrip } from "./components/TelemetryStrip";
+import { ToastStack } from "./components/ToastStack";
+import { Topbar } from "./components/Topbar";
+import type {
+  EvidenceManifest,
+  FilterMode,
+  QuotaResponse,
+  SseStatus,
+  StagesConfigResponse,
+  Task,
+  TaskEvent,
+  TaskMessage,
+  TaskRun,
+  ThemeMode,
+  ToastItem
+} from "./types";
+import { COLUMNS, isActiveStatus, isTerminalDone, parseDependsOn } from "./utils";
 
-const COLUMNS: Array<{ key: string; title: string; statuses: TaskStatus[] }> = [
-  { key: "intake", title: "1. Intake", statuses: ["INTAKE"] },
-  { key: "plan", title: "2. Plan & Ready", statuses: ["PLANNING", "READY"] },
-  { key: "build", title: "3. Building", statuses: ["BUILDING"] },
-  { key: "audit", title: "4. Verify & Audit", statuses: ["VERIFYING", "STATIC_AUDIT", "LIVE_PROOF"] },
-  { key: "human", title: "5. Human Gate", statuses: ["HUMAN_GATE"] },
-  { key: "done", title: "6. Done / Blocked", statuses: ["MERGED", "BLOCKED", "CANCELLED"] }
-];
+const MOTION_STORAGE_KEY = "agent-factory-motion";
+const THEME_STORAGE_KEY = "agent-factory-theme";
+
+function renderLaneIcon(key: string) {
+  switch (key) {
+    case "inbox":
+      return <IconInbox size={14} />;
+    case "planning":
+      return <IconCompass size={14} />;
+    case "running":
+      return <IconCpu size={14} />;
+    case "auditing":
+      return <IconShield size={14} />;
+    case "review":
+      return <IconFlag size={14} />;
+    case "done":
+    default:
+      return <IconCheckCircle size={14} />;
+  }
+}
 
 export function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -20,23 +60,63 @@ export function App() {
     events: TaskEvent[];
     diff: string;
     manifest: EvidenceManifest | null;
+    children: Task[];
+    messages: TaskMessage[];
   } | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [showRouting, setShowRouting] = useState(false);
   const [routingConfig, setRoutingConfig] = useState<StagesConfigResponse | null>(null);
   const [rejectNote, setRejectNote] = useState("");
+  const [instructText, setInstructText] = useState("");
   const [busyAction, setBusyAction] = useState(false);
   const [liveEvents, setLiveEvents] = useState<TaskEvent[]>([]);
-  const consoleEndRef = useRef<HTMLDivElement | null>(null);
+
+  const [sseStatus, setSseStatus] = useState<SseStatus>("connecting");
+  const [lastEvent, setLastEvent] = useState<TaskEvent | null>(null);
+  const [lastPulseAt, setLastPulseAt] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [motionPaused, setMotionPaused] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(MOTION_STORAGE_KEY) === "paused";
+    } catch {
+      return false;
+    }
+  });
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return window.localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastIdRef = useRef(1);
 
   const [newTitle, setNewTitle] = useState("");
   const [newGoal, setNewGoal] = useState("");
-  const [newRepo, setNewRepo] = useState("/home/danny/allprojects/");
+  const [newRepo, setNewRepo] = useState("");
+  const [newKind, setNewKind] = useState("auto");
   const [newType, setNewType] = useState("auto");
   const [newBuilder, setNewBuilder] = useState("agy");
   const [newDependsOn, setNewDependsOn] = useState("");
+  const [newTimeoutProfile, setNewTimeoutProfile] = useState("standard");
+  const [newIssueRef, setNewIssueRef] = useState("");
 
-  const refreshAll = async () => {
+  const pushToast = useCallback((tone: ToastItem["tone"], message: string) => {
+    const id = toastIdRef.current++;
+    setToasts((prev) => [...prev.slice(-3), { id, tone, message }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const refreshAll = useCallback(async () => {
     void fetch("/api/tasks").then(async (r) => {
       if (r.ok) {
         const data = await r.json();
@@ -53,9 +133,9 @@ export function App() {
         setQuota(await r.json());
       }
     });
-  };
+  }, []);
 
-  const openTask = async (id: string) => {
+  const openTask = useCallback(async (id: string) => {
     setSelectedId(id);
     const [detailRes, diffRes, evRes] = await Promise.all([
       fetch(`/api/tasks/${id}`),
@@ -71,30 +151,71 @@ export function App() {
       runs: detail.runs || [],
       events: detail.events || [],
       diff: diffData.diff || "",
-      manifest: evData.manifest || null
+      manifest: evData.manifest || null,
+      children: detail.children || [],
+      messages: detail.messages || []
     });
-  };
+  }, []);
 
   const openRouting = async () => {
     const res = await fetch("/api/config");
     if (res.ok) {
       setRoutingConfig(await res.json());
       setShowRouting(true);
+    } else {
+      pushToast("error", "Failed to load routing config");
+    }
+  };
+
+  const openNewTask = async () => {
+    setShowNew(true);
+    try {
+      const res = await fetch("/api/config");
+      if (res.ok) {
+        const data: StagesConfigResponse = await res.json();
+        setRoutingConfig(data);
+        const primaryVendor = data.config?.stages?.building?.primary?.vendor;
+        if (primaryVendor && !newGoal.trim()) {
+          setNewBuilder(primaryVendor);
+        }
+      }
+    } catch {
+      // Keep cached routingConfig if fetch fails
     }
   };
 
   useEffect(() => {
     void refreshAll();
     const timer = window.setInterval(() => void refreshAll(), 5000);
+    const clock = window.setInterval(() => setNowMs(Date.now()), 30000);
+
+    setSseStatus("connecting");
     const es = new EventSource("/api/events");
-    es.addEventListener("task_event", () => {
+    es.onopen = () => {
+      setSseStatus("live");
+      setLastPulseAt(Date.now());
+    };
+    es.onerror = () => {
+      setSseStatus(es.readyState === EventSource.CLOSED ? "offline" : "connecting");
+    };
+    es.addEventListener("task_event", (msg) => {
+      setSseStatus("live");
+      setLastPulseAt(Date.now());
+      try {
+        const ev: TaskEvent = JSON.parse((msg as MessageEvent).data);
+        setLastEvent(ev);
+      } catch {
+        // Ignore malformed SSE payload
+      }
       void refreshAll();
     });
+
     return () => {
       window.clearInterval(timer);
+      window.clearInterval(clock);
       es.close();
     };
-  }, []);
+  }, [refreshAll]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -115,26 +236,130 @@ export function App() {
     return () => {
       es.close();
     };
-  }, [selectedId]);
+  }, [selectedId, openTask]);
 
   useEffect(() => {
-    consoleEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [liveEvents.length]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (showRouting) {
+        setShowRouting(false);
+      } else if (showNew) {
+        setShowNew(false);
+      } else if (selectedDetail) {
+        setSelectedId(null);
+        setSelectedDetail(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showRouting, showNew, selectedDetail]);
 
-  const grouped = useMemo(() => {
+  const toggleMotion = () => {
+    setMotionPaused((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(MOTION_STORAGE_KEY, next ? "paused" : "active");
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute("content", theme === "light" ? "#f1f5fb" : "#070a10");
+    }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
+
+  const activeWorkerCount = useMemo(() => {
+    const activeCards = tasks.filter((t) => isActiveStatus(t.status)).length;
+    return Math.max(quota?.active_workers ?? 0, activeCards);
+  }, [quota?.active_workers, tasks]);
+
+  const childrenByParentId = useMemo(() => {
     const map: Record<string, Task[]> = {};
-    for (const col of COLUMNS) map[col.key] = [];
     for (const t of tasks) {
-      const col = COLUMNS.find((c) => c.statuses.includes(t.status));
-      if (col) map[col.key].push(t);
+      if (t.parent_id) {
+        if (!map[t.parent_id]) map[t.parent_id] = [];
+        map[t.parent_id].push(t);
+      }
     }
     return map;
   }, [tasks]);
 
+  const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tasks.filter((t) => {
+      if (t.parent_id) return false;
+      if (filterMode === "active" && !isActiveStatus(t.status)) return false;
+      if (filterMode === "human" && t.status !== "HUMAN_GATE") return false;
+      if (filterMode === "blocked" && t.status !== "BLOCKED") return false;
+      if (filterMode === "merged" && !isTerminalDone(t.status)) return false;
+      if (!q) return true;
+      const matchesSelf =
+        t.title.toLowerCase().includes(q) ||
+        t.id.toLowerCase().includes(q) ||
+        t.repo_path.toLowerCase().includes(q) ||
+        (t.task_kind || "").toLowerCase().includes(q) ||
+        (t.branch_name || "").toLowerCase().includes(q);
+      if (matchesSelf) return true;
+      const kids = childrenByParentId[t.id] || [];
+      return kids.some(
+        (c) => c.title.toLowerCase().includes(q) || c.id.toLowerCase().includes(q)
+      );
+    });
+  }, [tasks, childrenByParentId, filterMode, searchQuery]);
+
+  const tasksById = useMemo(() => {
+    const map: Record<string, Task> = {};
+    for (const t of tasks) map[t.id] = t;
+    return map;
+  }, [tasks]);
+
+  const grouped = useMemo(() => {
+    const areDepsMet = (t: Task): boolean => {
+      const deps = parseDependsOn(t.depends_on_json);
+      return deps.every((id) => isTerminalDone(tasksById[id]?.status));
+    };
+    const map: Record<string, Task[]> = {};
+    for (const col of COLUMNS) map[col.key] = [];
+    for (const t of filteredTasks) {
+      const col = COLUMNS.find((c) => c.statuses.includes(t.status));
+      if (col) map[col.key].push(t);
+    }
+    for (const key of Object.keys(map)) {
+      map[key].sort((a, b) => {
+        const aMet = areDepsMet(a) ? 0 : 1;
+        const bMet = areDepsMet(b) ? 0 : 1;
+        if (aMet !== bMet) return aMet - bMet;
+        if (b.priority !== a.priority) return b.priority - a.priority;
+        return a.created_at.localeCompare(b.created_at);
+      });
+    }
+    return map;
+  }, [filteredTasks, tasksById]);
+
   const togglePause = async () => {
     const endpoint = quota?.paused ? "/api/resume" : "/api/pause";
-    await fetch(endpoint, { method: "POST" });
-    await refreshAll();
+    const res = await fetch(endpoint, { method: "POST" });
+    if (res.ok) {
+      pushToast("info", quota?.paused ? "Fleet resumed" : "Fleet paused");
+      await refreshAll();
+    } else {
+      pushToast("error", "Failed to toggle fleet state");
+    }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -147,10 +372,13 @@ export function App() {
         body: JSON.stringify({
           title: newTitle,
           goal: newGoal,
-          repo_path: newRepo,
+          repo_path: newRepo.trim(),
+          task_kind: newKind,
           project_type: newType,
           builder_agent: newBuilder,
           depends_on: newDependsOn.split(",").map((s) => s.trim()).filter(Boolean),
+          timeout_profile: newTimeoutProfile,
+          issue_ref: newIssueRef.trim(),
           priority: 3
         })
       });
@@ -158,11 +386,39 @@ export function App() {
         setShowNew(false);
         setNewTitle("");
         setNewGoal("");
+        setNewKind("auto");
         setNewDependsOn("");
+        setNewTimeoutProfile("standard");
+        setNewIssueRef("");
+        pushToast("success", "Task card dispatched to queue");
         await refreshAll();
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to create task");
+        pushToast("error", err.error || "Failed to create task");
+      }
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const runInstruct = async (instruction: string) => {
+    if (!selectedId || !instruction.trim()) return;
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/tasks/${selectedId}/instruct`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instruction: instruction.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        pushToast("error", data.error || "Instruction failed");
+      } else {
+        setInstructText("");
+        const mode = data?.directive?.mode || "done";
+        pushToast("success", `Planner handled instruction (${mode})`);
+        await refreshAll();
+        await openTask(selectedId);
       }
     } finally {
       setBusyAction(false);
@@ -180,9 +436,10 @@ export function App() {
       });
       const data = await res.json();
       if (!res.ok) {
-        alert(data.error || "Action failed");
+        pushToast("error", data.error || "Action failed");
       } else {
         setRejectNote("");
+        pushToast("success", `Action "${path}" completed`);
         await refreshAll();
         await openTask(selectedId);
       }
@@ -191,355 +448,195 @@ export function App() {
     }
   };
 
-  const gem5h = quota?.quota?.gemini_five_hour_pct ?? 100;
-  const gemWk = quota?.quota?.gemini_weekly_pct ?? 100;
+  const handleDeleteTask = async (id: string) => {
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        pushToast("error", data.error || "Failed to remove card");
+      } else {
+        setSelectedId(null);
+        setSelectedDetail(null);
+        pushToast("success", `Removed card ${id}`);
+        await refreshAll();
+      }
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleSaveInstructions = async (stage: string, instructions: string) => {
+    const res = await fetch(`/api/config/stages/${encodeURIComponent(stage)}/instructions`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instructions })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      pushToast("error", data.error || "Failed to save stage instructions");
+      return;
+    }
+    setRoutingConfig(data);
+    pushToast("success", instructions.trim() ? `Updated ${stage} instructions` : `Reset ${stage} instructions to default`);
+  };
+
+  const handleCopy = (label: string, text: string) => {
+    if (!navigator.clipboard) {
+      pushToast("error", "Clipboard unavailable");
+      return;
+    }
+    void navigator.clipboard.writeText(text).then(
+      () => pushToast("info", `${label} copied`),
+      () => pushToast("error", `Failed to copy ${label.toLowerCase()}`)
+    );
+  };
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className={`brand-dot ${quota?.paused ? "paused" : ""}`} />
-          <h1>AGENT FACTORY</h1>
-          <span className="badge">{quota?.active_workers ?? 0} active</span>
-        </div>
+    <div
+      className="app"
+      data-motion={motionPaused ? "paused" : "active"}
+      data-theme={theme}
+      data-active-workers={activeWorkerCount > 0 ? "true" : "false"}
+    >
+      <div className="ambient-backdrop" aria-hidden="true">
+        <BinaryWaveBackdrop activeCount={activeWorkerCount} motionPaused={motionPaused} theme={theme} />
+        <div className="aurora-orb aurora-cyan" />
+        <div className="aurora-orb aurora-violet" />
+        <div className="aurora-grid" />
+      </div>
 
-        <div className="hud">
-          <div className="quota-pill" title="AGY Gemini 5-Hour Quota Remaining">
-            <span>AGY 5h: {gem5h}%</span>
-            <div className="bar">
-              <div className={`bar-fill ${gem5h < 25 ? "low" : ""}`} style={{ width: `${gem5h}%` }} />
-            </div>
-          </div>
-          <div className="quota-pill" title="AGY Gemini Weekly Quota Remaining">
-            <span>Weekly: {gemWk}%</span>
-            <div className="bar">
-              <div className={`bar-fill ${gemWk < 25 ? "low" : ""}`} style={{ width: `${gemWk}%` }} />
-            </div>
-          </div>
-          <button className="btn" onClick={() => void openRouting()}>
-            Routing
-          </button>
-          <button className="btn" onClick={togglePause}>
-            {quota?.paused ? "Resume Fleet" : "Pause Fleet"}
-          </button>
-          <button className="btn btn-primary" onClick={() => setShowNew(true)}>
-            + New Task
-          </button>
-        </div>
-      </header>
+      <Topbar
+        quota={quota}
+        sseStatus={sseStatus}
+        lastPulseAt={lastPulseAt}
+        motionPaused={motionPaused}
+        theme={theme}
+        onToggleMotion={toggleMotion}
+        onToggleTheme={toggleTheme}
+        onOpenRouting={() => void openRouting()}
+        onTogglePause={() => void togglePause()}
+        onOpenNewTask={() => void openNewTask()}
+      />
+
+      <TelemetryStrip
+        tasks={tasks}
+        filterMode={filterMode}
+        onFilterChange={setFilterMode}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        lastEvent={lastEvent}
+      />
 
       <main className="board">
-        {COLUMNS.map((col) => (
-          <section key={col.key} className="lane">
-            <div className="lane-header">
-              <span>{col.title}</span>
-              <span>{grouped[col.key]?.length ?? 0}</span>
-            </div>
-            <div className="lane-body">
-              {grouped[col.key]?.map((t) => (
-                <button key={t.id} className="card" onClick={() => void openTask(t.id)}>
-                  <div className="card-title">{t.title}</div>
-                  <div className="card-meta">
-                    <span
-                      className={`badge ${
-                        t.status === "HUMAN_GATE"
-                          ? "badge-human"
-                          : t.status === "BLOCKED"
-                            ? "badge-blocked"
-                            : ""
-                      }`}
-                    >
-                      {t.status}
+        {COLUMNS.map((col) => {
+          const colTasks = grouped[col.key] || [];
+          const hasActive = colTasks.some((t) => isActiveStatus(t.status));
+          return (
+            <section
+              key={col.key}
+              className={`lane ${hasActive ? "has-active" : ""}`}
+              data-tone={col.tone}
+            >
+              <div className="lane-header">
+                <div className="lane-title-wrap">
+                  <span className="lane-icon" aria-hidden="true">
+                    {renderLaneIcon(col.key)}
+                  </span>
+                  <span className="lane-step tabular-nums">0{col.step}</span>
+                  <span className="lane-title">{col.title}</span>
+                </div>
+                <span className="lane-count tabular-nums">{colTasks.length}</span>
+              </div>
+
+              <div className="lane-body">
+                {colTasks.length > 0 ? (
+                  colTasks.map((t, idx) => (
+                    <TaskCard
+                      key={t.id}
+                      task={t}
+                      index={idx}
+                      nowMs={nowMs}
+                      tasksById={tasksById}
+                      childrenTasks={childrenByParentId[t.id] || []}
+                      isSelected={selectedId === t.id}
+                      onSelect={(id) => void openTask(id)}
+                    />
+                  ))
+                ) : (
+                  <div className="lane-empty">
+                    <span className="lane-empty-icon" aria-hidden="true">
+                      {renderLaneIcon(col.key)}
                     </span>
-                    <span className="badge">{t.builder_agent} -&gt; {t.auditor_agent}</span>
-                    {t.fix_loops > 0 && <span className="badge">fix {t.fix_loops}/{t.max_fix_loops}</span>}
-                    {t.depends_on_json && t.depends_on_json !== "[]" && (
-                      <span className="badge">waits on {JSON.parse(t.depends_on_json).join(",")}</span>
-                    )}
+                    <span>
+                      {filterMode !== "all" || searchQuery ? "No matching cards" : col.emptyText}
+                    </span>
                   </div>
-                </button>
-              ))}
-            </div>
-          </section>
-        ))}
+                )}
+              </div>
+            </section>
+          );
+        })}
       </main>
 
       {showNew && (
-        <div className="modal-backdrop modal-center" onClick={() => setShowNew(false)}>
-          <form className="dialog" onClick={(e) => e.stopPropagation()} onSubmit={handleCreate}>
-            <h2 style={{ margin: 0, fontSize: 17 }}>Dispatch Autonomous Task</h2>
-            <label className="field">
-              Title (optional)
-              <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Add persistent dark mode" />
-            </label>
-            <label className="field">
-              Goal & Acceptance Context
-              <textarea rows={4} required value={newGoal} onChange={(e) => setNewGoal(e.target.value)} placeholder="Describe the exact feature or fix..." />
-            </label>
-            <label className="field">
-              Repository Path
-              <input required value={newRepo} onChange={(e) => setNewRepo(e.target.value)} />
-            </label>
-            <div className="actions-row">
-              <label className="field" style={{ flex: 1 }}>
-                Project Type
-                <select value={newType} onChange={(e) => setNewType(e.target.value)}>
-                  <option value="auto">Auto-detect</option>
-                  <option value="web">Web / UI</option>
-                  <option value="api">API / Backend</option>
-                  <option value="cli">CLI / Library</option>
-                </select>
-              </label>
-              <label className="field" style={{ flex: 1 }}>
-                Primary Builder
-                <select value={newBuilder} onChange={(e) => setNewBuilder(e.target.value)}>
-                  {routingConfig?.config?.vendors ? (
-                    Object.entries(routingConfig.config.vendors).map(([name, spec]) => (
-                      <option key={name} value={name}>
-                        {name} ({spec.default_model || spec.bin})
-                      </option>
-                    ))
-                  ) : (
-                    <>
-                      <option value="agy">agy (gemini-4-neon)</option>
-                      <option value="grok">grok (composer-2.5)</option>
-                    </>
-                  )}
-                </select>
-              </label>
-            </div>
-            <label className="field">
-              Depends On (optional task IDs, comma-separated)
-              <input value={newDependsOn} onChange={(e) => setNewDependsOn(e.target.value)} placeholder="t-abcd1234" />
-            </label>
-            <div className="actions-row" style={{ justifyContent: "flex-end" }}>
-              <button type="button" className="btn" onClick={() => setShowNew(false)}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busyAction}>Create Card</button>
-            </div>
-          </form>
-        </div>
+        <NewTaskModal
+          newTitle={newTitle}
+          newGoal={newGoal}
+          newRepo={newRepo}
+          newKind={newKind}
+          newType={newType}
+          newBuilder={newBuilder}
+          newDependsOn={newDependsOn}
+          newTimeoutProfile={newTimeoutProfile}
+          newIssueRef={newIssueRef}
+          busyAction={busyAction}
+          routingConfig={routingConfig}
+          onTitleChange={setNewTitle}
+          onGoalChange={setNewGoal}
+          onRepoChange={setNewRepo}
+          onKindChange={setNewKind}
+          onTypeChange={setNewType}
+          onBuilderChange={setNewBuilder}
+          onDependsOnChange={setNewDependsOn}
+          onTimeoutProfileChange={setNewTimeoutProfile}
+          onIssueRefChange={setNewIssueRef}
+          onSubmit={handleCreate}
+          onClose={() => setShowNew(false)}
+        />
       )}
 
       {selectedDetail && (
-        <div className="modal-backdrop" onClick={() => { setSelectedId(null); setSelectedDetail(null); }}>
-          <aside className="drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="actions-row" style={{ justifyContent: "space-between" }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 18 }}>{selectedDetail.task.title}</h2>
-                <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                  {selectedDetail.task.id} | {selectedDetail.task.status} | {selectedDetail.task.branch_name || "no branch yet"}
-                </div>
-              </div>
-              <button className="btn" onClick={() => { setSelectedId(null); setSelectedDetail(null); }}>Close</button>
-            </div>
-
-            {selectedDetail.task.pr_url && (
-              <div className="section">
-                <h3>Pull Request</h3>
-                <a href={selectedDetail.task.pr_url} target="_blank" rel="noreferrer" style={{ color: "var(--accent)" }}>
-                  {selectedDetail.task.pr_url}
-                </a>
-              </div>
-            )}
-
-            {selectedDetail.manifest && (
-              <div className="section">
-                <h3>Live Runtime & Visual Proof ({selectedDetail.manifest.commit_sha.slice(0, 8)})</h3>
-                {selectedDetail.manifest.video && (
-                  <video
-                    className="media-video"
-                    controls
-                    preload="metadata"
-                    src={`/api/media/${selectedDetail.task.id}/${selectedDetail.manifest.video.path}`}
-                  />
-                )}
-                <div style={{ fontSize: 12, color: "var(--muted)", margin: "8px 0" }}>
-                  Console errors: {selectedDetail.manifest.console_errors_count} | Network 5xx: {selectedDetail.manifest.network_errors_count}
-                </div>
-                <div className="shots-grid">
-                  {selectedDetail.manifest.screenshots?.map((sc) => (
-                    <a
-                      key={sc.name}
-                      href={`/api/media/${selectedDetail.task.id}/${sc.path}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="shot-card"
-                    >
-                      <img src={`/api/media/${selectedDetail.task.id}/${sc.path}`} alt={sc.note} />
-                      <div>{sc.note}</div>
-                    </a>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="section">
-              <h3>Goal & Contract</h3>
-              <p style={{ margin: "0 0 8px 0", fontSize: 13 }}>{selectedDetail.task.goal}</p>
-              <pre className="codebox">{selectedDetail.task.spec_json}</pre>
-            </div>
-
-            {selectedDetail.task.last_error && (
-              <div className="section">
-                <h3 style={{ color: "var(--red)" }}>Last Error / Findings</h3>
-                <pre className="codebox">{selectedDetail.task.last_error}</pre>
-              </div>
-            )}
-
-            {selectedDetail.diff && (
-              <div className="section">
-                <h3>Git Diff</h3>
-                <pre className="codebox">{selectedDetail.diff}</pre>
-              </div>
-            )}
-
-            {selectedDetail.runs.length > 0 && (
-              <div className="section">
-                <h3>Stage Run History (Agent &amp; Fallback Trail)</h3>
-                <table className="runs-table">
-                  <thead>
-                    <tr>
-                      <th>Stage</th>
-                      <th>Agent</th>
-                      <th>Model</th>
-                      <th>Exit</th>
-                      <th>Duration</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {selectedDetail.runs.map((r) => (
-                      <tr key={r.id}>
-                        <td>{r.stage}</td>
-                        <td>{r.agent}</td>
-                        <td>{r.model}</td>
-                        <td>{r.exit_code}</td>
-                        <td>{(r.duration_ms / 1000).toFixed(1)}s</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            <div className="section">
-              <div className="actions-row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
-                <h3 style={{ margin: 0 }}>Live Agent Console</h3>
-                {["PLANNING", "READY", "BUILDING", "VERIFYING", "STATIC_AUDIT", "LIVE_PROOF"].includes(selectedDetail.task.status) && (
-                  <button className="btn btn-danger" style={{ padding: "4px 10px", fontSize: 12 }} disabled={busyAction} onClick={() => void runAction("abort")}>
-                    Stop / Abort Worker
-                  </button>
-                )}
-              </div>
-              {selectedDetail.task.worktree_path && (
-                <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 6 }}>
-                  CLI attach: <code>factory attach {selectedDetail.task.id}</code> | Live watch: <code>factory watch {selectedDetail.task.id}</code>
-                </div>
-              )}
-              <div className="live-console">
-                {(liveEvents.length > 0 ? liveEvents : [...selectedDetail.events].reverse()).map((e) => {
-                  const cls =
-                    e.level === "error"
-                      ? "error"
-                      : e.level === "warn"
-                        ? "warn"
-                        : e.message.startsWith("[TOOL]")
-                          ? "tool"
-                          : e.message.startsWith("[DONE]")
-                            ? "done"
-                            : "";
-                  const ts = new Date(e.created_at).toLocaleTimeString([], { hour12: false });
-                  return (
-                    <div key={e.id} className={`log-line ${cls}`}>
-                      <span className="log-ts">{ts}</span>
-                      [{e.stage}] {e.message}
-                    </div>
-                  );
-                })}
-                {liveEvents.length === 0 && selectedDetail.events.length === 0 && (
-                  <div className="log-line" style={{ color: "var(--muted)" }}>Waiting for agent output...</div>
-                )}
-                <div ref={consoleEndRef} />
-              </div>
-            </div>
-
-            {selectedDetail.task.status === "HUMAN_GATE" && (
-              <div className="section">
-                <h3>Human Approval Gate</h3>
-                <div className="actions-row" style={{ marginBottom: 10 }}>
-                  <button className="btn btn-success" disabled={busyAction} onClick={() => void runAction("approve")}>
-                    Approve & Push PR
-                  </button>
-                  <button className="btn btn-danger" disabled={busyAction} onClick={() => void runAction("abort")}>
-                    Abort
-                  </button>
-                </div>
-                <div className="actions-row">
-                  <input
-                    style={{ flex: 1, background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)", padding: 8, borderRadius: 7 }}
-                    placeholder="Request changes note (returns card to Builder)..."
-                    value={rejectNote}
-                    onChange={(e) => setRejectNote(e.target.value)}
-                  />
-                  <button
-                    className="btn btn-warn"
-                    disabled={busyAction || !rejectNote.trim()}
-                    onClick={() => void runAction("reject", { note: rejectNote })}
-                  >
-                    Request Changes
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {selectedDetail.task.status === "BLOCKED" && (
-              <div className="actions-row">
-                <button className="btn btn-primary" disabled={busyAction} onClick={() => void runAction("retry")}>Retry Task</button>
-                <button className="btn btn-danger" disabled={busyAction} onClick={() => void runAction("abort")}>Abort</button>
-              </div>
-            )}
-          </aside>
-        </div>
+        <TaskDrawer
+          detail={selectedDetail}
+          tasksById={tasksById}
+          liveEvents={liveEvents}
+          rejectNote={rejectNote}
+          instructText={instructText}
+          busyAction={busyAction}
+          onRejectNoteChange={setRejectNote}
+          onInstructTextChange={setInstructText}
+          onAction={(path, body) => void runAction(path, body)}
+          onInstruct={(instruction) => void runInstruct(instruction)}
+          onDelete={(id) => void handleDeleteTask(id)}
+          onSelectTask={(id) => void openTask(id)}
+          onCopy={handleCopy}
+          onClose={() => {
+            setSelectedId(null);
+            setSelectedDetail(null);
+          }}
+        />
       )}
 
       {showRouting && routingConfig && (
-        <div className="modal-backdrop modal-center" onClick={() => setShowRouting(false)}>
-          <div className="dialog" style={{ width: "min(740px, 100%)" }} onClick={(e) => e.stopPropagation()}>
-            <div className="actions-row" style={{ justifyContent: "space-between" }}>
-              <h2 style={{ margin: 0, fontSize: 17 }}>Stage AI Routing &amp; Fallbacks</h2>
-              <button className="btn" onClick={() => setShowRouting(false)}>Close</button>
-            </div>
-            <div style={{ fontSize: 12, color: "var(--muted)" }}>
-              Config file: <code>{routingConfig.path}</code> | AGY floor: {routingConfig.config.quota.min_agy_pct}% | Max fix loops: {routingConfig.config.quota.max_fix_loops}
-            </div>
-            <table className="runs-table">
-              <thead>
-                <tr>
-                  <th>Stage</th>
-                  <th>Primary</th>
-                  <th>Fallback</th>
-                  <th>Cross-Lab</th>
-                  <th>Caps</th>
-                </tr>
-              </thead>
-              <tbody>
-                {["planning", "building", "static_audit", "live_proof"].map((stageKey) => {
-                  const r = routingConfig.config.stages[stageKey];
-                  if (!r) return null;
-                  return (
-                    <tr key={stageKey}>
-                      <td><strong>{stageKey}</strong></td>
-                      <td>{r.primary.vendor}/{r.primary.model}</td>
-                      <td>{r.fallback.vendor}/{r.fallback.model}</td>
-                      <td>{r.cross_lab_fallback?.vendor ? `${r.cross_lab_fallback.vendor}/${r.cross_lab_fallback.model}` : r.enforce_cross_lab ? "enforced" : "-"}</td>
-                      <td>{r.primary.max_turns}t / {r.primary.timeout} / idle {r.primary.idle_timeout || "4m"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <RoutingModal
+          routingConfig={routingConfig}
+          onSaveInstructions={handleSaveInstructions}
+          onClose={() => setShowRouting(false)}
+        />
       )}
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

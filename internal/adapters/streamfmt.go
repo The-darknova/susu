@@ -37,7 +37,7 @@ func FormatStreamLine(rawLine string) (level string, formatted string, keep bool
 	typ, _ := obj["type"].(string)
 	typLower := strings.ToLower(typ)
 
-	if typLower == "ping" || typLower == "heartbeat" || typLower == "system" {
+	if typLower == "ping" || typLower == "heartbeat" || typLower == "system" || typLower == "thinking" {
 		return "", "", false
 	}
 
@@ -51,6 +51,14 @@ func FormatStreamLine(rawLine string) (level string, formatted string, keep bool
 
 	if typLower == "result" {
 		return "info", "[DONE] Structured result emitted", true
+	}
+
+	// Nested grok tool_call envelopes: {"type":"tool_call","subtype":"started"|"completed","tool_call":{...}}
+	if typLower == "tool_call" {
+		if tc, ok := obj["tool_call"].(map[string]any); ok {
+			subtype, _ := obj["subtype"].(string)
+			return formatGrokToolCall(strings.ToLower(strings.TrimSpace(subtype)), tc)
+		}
 	}
 
 	// Direct tool call fields (stream-json / OpenCode / Pi / Codex)
@@ -101,6 +109,66 @@ func FormatStreamLine(rawLine string) (level string, formatted string, keep bool
 		return "info", "[OUT] " + clip(txt, 220), true
 	}
 
+	return "", "", false
+}
+
+func formatGrokToolCall(subtype string, tc map[string]any) (string, string, bool) {
+	for k, raw := range tc {
+		body, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		toolName := k
+		preview := ""
+		switch k {
+		case "shellToolCall":
+			toolName = "shell"
+			if args, ok := body["args"].(map[string]any); ok {
+				preview = clip(firstNonEmptyString(args, "command"), 160)
+			}
+		case "readToolCall":
+			toolName = "read"
+			if args, ok := body["args"].(map[string]any); ok {
+				preview = clip(firstNonEmptyString(args, "path"), 160)
+			}
+		case "editToolCall", "writeToolCall":
+			toolName = "edit"
+			if args, ok := body["args"].(map[string]any); ok {
+				preview = clip(firstNonEmptyString(args, "path", "file_path"), 160)
+			}
+		case "function":
+			if fnName, _ := body["name"].(string); strings.TrimSpace(fnName) != "" {
+				toolName = strings.TrimSpace(fnName)
+			}
+			preview = compactValue(body["arguments"])
+		default:
+			if args, ok := body["args"]; ok {
+				preview = compactValue(args)
+			} else {
+				preview = compactValue(body["arguments"])
+			}
+		}
+
+		if subtype == "completed" {
+			if res, ok := body["result"].(map[string]any); ok {
+				if _, failed := res["failure"]; failed {
+					return "error", fmt.Sprintf("[ERR] tool %s failed", toolName), true
+				}
+				if _, failed := res["error"]; failed {
+					return "error", fmt.Sprintf("[ERR] tool %s failed", toolName), true
+				}
+			}
+			return "", "", false
+		}
+
+		if subtype == "" || subtype == "started" {
+			if preview != "" {
+				return "info", fmt.Sprintf("[TOOL] %s %s", toolName, preview), true
+			}
+			return "info", "[TOOL] " + toolName, true
+		}
+		return "", "", false
+	}
 	return "", "", false
 }
 

@@ -44,22 +44,15 @@ func Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		defer os.Remove(schemaPath)
 	}
 
-	timeoutDur := req.TimeoutDuration
-	if timeoutDur == "" {
-		timeoutDur = "20m"
-	}
-	parsedHard, err := time.ParseDuration(timeoutDur)
-	if err != nil {
-		parsedHard = 20 * time.Minute
+	parsedHard, hardDisabled := parseOptionalDuration(req.TimeoutDuration, 90*time.Minute)
+	var watchdogHard time.Duration
+	if !hardDisabled {
+		watchdogHard = parsedHard + 30*time.Second
 	}
 
-	idleDurStr := req.IdleTimeoutDuration
-	if idleDurStr == "" {
-		idleDurStr = "4m"
-	}
-	parsedIdle, err := time.ParseDuration(idleDurStr)
-	if err != nil {
-		parsedIdle = 4 * time.Minute
+	parsedIdle, idleDisabled := parseOptionalDuration(req.IdleTimeoutDuration, 8*time.Minute)
+	if idleDisabled {
+		parsedIdle = 0
 	}
 
 	cmd, err := BuildVendorCommand(req, schemaPath)
@@ -73,9 +66,10 @@ func Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	}
 	defer logFile.Close()
 
-	lines, exitCode, elapsed, idleTripped, waitErr := execWithWatchdog(ctx, cmd, parsedHard+30*time.Second, parsedIdle, logFile, req.OnLine)
+	lines, exitCode, elapsed, idleTripped, waitErr := execWithWatchdog(ctx, cmd, watchdogHard, parsedIdle, req.WorkDir, logFile, req.OnLine, req.OnWarn)
 	rawText := strings.Join(lines, "\n")
 	extracted := ExtractResultJSON(lines)
+	usage := ExtractTokenUsage(lines)
 
 	res := &RunResult{
 		ExitCode:   exitCode,
@@ -83,9 +77,10 @@ func Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 		RawLogPath: logPath,
 		ResultJSON: extracted,
 		RawText:    rawText,
+		Usage:      usage,
 	}
 	if idleTripped {
-		return res, fmt.Errorf("%s killed by idle watchdog after %s of inactivity (log: %s)", req.Vendor, idleDurStr, logPath)
+		return res, fmt.Errorf("%s killed by idle watchdog after %s of inactivity (log: %s)", req.Vendor, parsedIdle, logPath)
 	}
 	if waitErr != nil || exitCode != 0 {
 		return res, fmt.Errorf("%s exited with code %d (log: %s)", req.Vendor, exitCode, logPath)
@@ -99,9 +94,10 @@ func Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 // BuildVendorCommand constructs an exec.Cmd from either a configured VendorBin/VendorArgs template
 // or built-in defaults for agy/grok.
 func BuildVendorCommand(req RunRequest, schemaPath string) (*exec.Cmd, error) {
-	timeoutDur := req.TimeoutDuration
-	if timeoutDur == "" {
-		timeoutDur = "20m"
+	parsedHard, hardDisabled := parseOptionalDuration(req.TimeoutDuration, 90*time.Minute)
+	timeoutDur := parsedHard.String()
+	if hardDisabled {
+		timeoutDur = ""
 	}
 	maxTurns := req.MaxTurns
 	if maxTurns <= 0 {
@@ -154,6 +150,12 @@ func BuildVendorCommand(req RunRequest, schemaPath string) (*exec.Cmd, error) {
 
 	args := make([]string, 0, len(argTemplates)+2)
 	for _, tmpl := range argTemplates {
+		if hardDisabled && strings.Contains(tmpl, "{TIMEOUT}") {
+			if len(args) > 0 && (args[len(args)-1] == "--print-timeout" || args[len(args)-1] == "--timeout") {
+				args = args[:len(args)-1]
+			}
+			continue
+		}
 		args = append(args, replacer.Replace(tmpl))
 	}
 
@@ -180,13 +182,77 @@ func BuildVendorCommand(req RunRequest, schemaPath string) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-// execWithWatchdog runs cmd in its own process group, killing the group on hard timeout,
-// context cancellation, or when no stdout/stderr line arrives for idleTimeout.
-func execWithWatchdog(ctx context.Context, cmd *exec.Cmd, hardTimeout, idleTimeout time.Duration, logWriter io.Writer, onLine func(string)) (lines []string, exitCode int, elapsedMS int64, idleTripped bool, err error) {
-	if hardTimeout <= 0 {
-		hardTimeout = 20 * time.Minute
+// parseOptionalDuration parses a duration string, treating "0", "0s", "none", "off",
+// or "unlimited" as intentionally disabled (0, true). Empty or invalid strings use fallback.
+func parseOptionalDuration(raw string, fallback time.Duration) (time.Duration, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return fallback, false
 	}
-	runCtx, cancel := context.WithTimeout(ctx, hardTimeout)
+	switch s {
+	case "0", "0s", "0m", "0h", "none", "off", "unlimited", "disabled":
+		return 0, true
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return fallback, false
+	}
+	if d <= 0 {
+		return 0, true
+	}
+	return d, false
+}
+
+// latestWorktreeMod checks root, .git/index, and shallow worktree entries (depth <= 2)
+// so active test/build file writes count as liveness even when stdout is quiet.
+func latestWorktreeMod(dir string) time.Time {
+	var latest time.Time
+	check := func(p string) {
+		if info, err := os.Stat(p); err == nil && info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+	}
+	check(dir)
+	check(filepath.Join(dir, ".git", "index"))
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return latest
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if name == ".git" || name == "node_modules" || name == "target" {
+			continue
+		}
+		sub := filepath.Join(dir, name)
+		if info, err := e.Info(); err == nil && info.ModTime().After(latest) {
+			latest = info.ModTime()
+		}
+		if e.IsDir() {
+			subEntries, err := os.ReadDir(sub)
+			if err != nil {
+				continue
+			}
+			for _, se := range subEntries {
+				if info, err := se.Info(); err == nil && info.ModTime().After(latest) {
+					latest = info.ModTime()
+				}
+			}
+		}
+	}
+	return latest
+}
+
+// execWithWatchdog runs cmd in its own process group, gracefully terminating (SIGTERM -> 5s -> SIGKILL)
+// on hard timeout, context cancellation, or when neither stdout/stderr nor worktree files show activity.
+func execWithWatchdog(ctx context.Context, cmd *exec.Cmd, hardTimeout, idleTimeout time.Duration, workDir string, logWriter io.Writer, onLine func(string), onWarn func(string)) (lines []string, exitCode int, elapsedMS int64, idleTripped bool, err error) {
+	var runCtx context.Context
+	var cancel context.CancelFunc
+	if hardTimeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, hardTimeout)
+	} else {
+		runCtx, cancel = context.WithCancel(ctx)
+	}
 	defer cancel()
 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -204,24 +270,31 @@ func execWithWatchdog(ctx context.Context, cmd *exec.Cmd, hardTimeout, idleTimeo
 	var lastActivity atomic.Int64
 	lastActivity.Store(time.Now().UnixNano())
 
+	var warned atomic.Bool
 	var idleFlag atomic.Bool
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 
-	// Process-group killer on context cancel (hard timeout, idle trip, or parent cancel).
+	// Process-group terminator: SIGTERM first with a 5s grace window so the CLI can flush logs/usage, then SIGKILL.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		select {
 		case <-runCtx.Done():
 			if cmd.Process != nil {
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+				select {
+				case <-done:
+					return
+				case <-time.After(5 * time.Second):
+					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				}
 			}
 		case <-done:
 		}
 	}()
 
-	// Activity watchdog: only fires if process goes completely silent for idleTimeout.
+	// Activity watchdog: fires if neither stdout nor worktree files change for idleTimeout.
 	if idleTimeout > 0 {
 		tickInterval := idleTimeout / 4
 		if tickInterval < 20*time.Millisecond {
@@ -243,7 +316,20 @@ func execWithWatchdog(ctx context.Context, cmd *exec.Cmd, hardTimeout, idleTimeo
 					return
 				case <-ticker.C:
 					last := time.Unix(0, lastActivity.Load())
-					if time.Since(last) > idleTimeout {
+					silent := time.Since(last)
+					if silent > idleTimeout/3 && workDir != "" {
+						if mod := latestWorktreeMod(workDir); mod.After(last) {
+							lastActivity.Store(mod.UnixNano())
+							warned.Store(false)
+							continue
+						}
+					}
+					if idleTimeout >= 200*time.Millisecond && silent >= idleTimeout/2 && !warned.Swap(true) {
+						if onWarn != nil {
+							onWarn(fmt.Sprintf("No stdout or file activity for %s; idle watchdog will trigger at %s", (idleTimeout / 2).Round(time.Second), idleTimeout.Round(time.Second)))
+						}
+					}
+					if silent > idleTimeout {
 						idleFlag.Store(true)
 						cancel()
 						return
@@ -257,6 +343,7 @@ func execWithWatchdog(ctx context.Context, cmd *exec.Cmd, hardTimeout, idleTimeo
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
 		lastActivity.Store(time.Now().UnixNano())
+		warned.Store(false)
 		line := scanner.Text()
 		if logWriter != nil {
 			_, _ = fmt.Fprintln(logWriter, line)

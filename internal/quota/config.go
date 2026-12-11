@@ -19,9 +19,10 @@ type StageTarget struct {
 	IdleTimeout string            `yaml:"idle_timeout,omitempty" json:"idle_timeout,omitempty"`
 }
 
-// StageRule defines primary, fallback, and cross-lab fallback routing for one stage.
+// StageRule defines primary, fallback, cross-lab fallback routing, and optional prompt instructions for one stage.
 type StageRule struct {
 	EnforceCrossLab  bool        `yaml:"enforce_cross_lab,omitempty" json:"enforce_cross_lab"`
+	Instructions     string      `yaml:"instructions,omitempty" json:"instructions,omitempty"`
 	Primary          StageTarget `yaml:"primary" json:"primary"`
 	Fallback         StageTarget `yaml:"fallback" json:"fallback"`
 	CrossLabFallback StageTarget `yaml:"cross_lab_fallback,omitempty" json:"cross_lab_fallback,omitempty"`
@@ -32,6 +33,39 @@ type QuotaPolicy struct {
 	MinAgyPct      int `yaml:"min_agy_pct" json:"min_agy_pct"`
 	MaxConcurrency int `yaml:"max_concurrency" json:"max_concurrency"`
 	MaxFixLoops    int `yaml:"max_fix_loops" json:"max_fix_loops"`
+}
+
+// GitHubPolicy configures automated GitHub issue claiming, PR evidence comments, and screenshot gists.
+// Nil pointer fields default to true so existing configs retain full structured reporting.
+type GitHubPolicy struct {
+	CommentOnIssueClaim   *bool `yaml:"comment_on_issue_claim,omitempty" json:"comment_on_issue_claim,omitempty"`
+	CommentOnIssuePR      *bool `yaml:"comment_on_issue_pr,omitempty" json:"comment_on_issue_pr,omitempty"`
+	PostPREvidenceComment *bool `yaml:"post_pr_evidence_comment,omitempty" json:"post_pr_evidence_comment,omitempty"`
+	UploadEvidenceGist    *bool `yaml:"upload_evidence_gist,omitempty" json:"upload_evidence_gist,omitempty"`
+}
+
+// ShouldCommentOnIssueClaim returns whether the orchestrator should comment on linked GitHub issues before claiming work.
+func (g GitHubPolicy) ShouldCommentOnIssueClaim() bool {
+	return g.CommentOnIssueClaim == nil || *g.CommentOnIssueClaim
+}
+
+// ShouldCommentOnIssuePR returns whether the orchestrator should comment back on linked issues when a PR opens.
+func (g GitHubPolicy) ShouldCommentOnIssuePR() bool {
+	return g.CommentOnIssuePR == nil || *g.CommentOnIssuePR
+}
+
+// ShouldPostPREvidenceComment returns whether ApproveTask posts a structured verification/evidence comment on the PR.
+func (g GitHubPolicy) ShouldPostPREvidenceComment() bool {
+	return g.PostPREvidenceComment == nil || *g.PostPREvidenceComment
+}
+
+// ShouldUploadEvidenceGist returns whether screenshots are uploaded to a secret Gist for inline PR display.
+func (g GitHubPolicy) ShouldUploadEvidenceGist() bool {
+	return g.UploadEvidenceGist == nil || *g.UploadEvidenceGist
+}
+
+func boolPtr(v bool) *bool {
+	return &v
 }
 
 // VendorSpec defines how to invoke any external CLI coding agent.
@@ -47,6 +81,7 @@ type VendorSpec struct {
 // StagesConfig is the YAML-backed routing and governance configuration.
 type StagesConfig struct {
 	Quota   QuotaPolicy           `yaml:"quota" json:"quota"`
+	GitHub  GitHubPolicy          `yaml:"github,omitempty" json:"github"`
 	Vendors map[string]VendorSpec `yaml:"vendors,omitempty" json:"vendors,omitempty"`
 	Stages  map[string]StageRule  `yaml:"stages" json:"stages"`
 }
@@ -118,30 +153,139 @@ func DefaultStagesConfig() StagesConfig {
 			MaxConcurrency: 2,
 			MaxFixLoops:    2,
 		},
+		GitHub: GitHubPolicy{
+			CommentOnIssueClaim:   boolPtr(true),
+			CommentOnIssuePR:      boolPtr(true),
+			PostPREvidenceComment: boolPtr(true),
+			UploadEvidenceGist:    boolPtr(true),
+		},
 		Vendors: DefaultVendors(),
 		Stages: map[string]StageRule{
 			"planning": {
-				Primary:  StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 20, Timeout: "20m", IdleTimeout: "3m"},
-				Fallback: StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 15, Timeout: "20m", IdleTimeout: "3m"},
+				Primary:  StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 20, Timeout: "45m", IdleTimeout: "8m"},
+				Fallback: StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 15, Timeout: "45m", IdleTimeout: "8m"},
 			},
 			"building": {
-				Primary:  StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-neon", MaxTurns: 30, Timeout: "35m", IdleTimeout: "4m"},
-				Fallback: StageTarget{Vendor: store.AgentGrok, Model: "composer-2.5", MaxTurns: 30, Timeout: "35m", IdleTimeout: "4m"},
+				Primary:  StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-neon", MaxTurns: 30, Timeout: "90m", IdleTimeout: "10m"},
+				Fallback: StageTarget{Vendor: store.AgentGrok, Model: "composer-2.5", MaxTurns: 30, Timeout: "90m", IdleTimeout: "10m"},
 			},
 			"static_audit": {
 				EnforceCrossLab:  true,
-				Primary:          StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
-				Fallback:         StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
-				CrossLabFallback: StageTarget{Vendor: store.AgentGrok, Model: "claude-opus-5-5", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
+				Primary:          StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 16, Timeout: "45m", IdleTimeout: "8m"},
+				Fallback:         StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 16, Timeout: "45m", IdleTimeout: "8m"},
+				CrossLabFallback: StageTarget{Vendor: store.AgentGrok, Model: "claude-opus-5-5", MaxTurns: 16, Timeout: "45m", IdleTimeout: "8m"},
 			},
 			"live_proof": {
 				EnforceCrossLab:  true,
-				Primary:          StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
-				Fallback:         StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
-				CrossLabFallback: StageTarget{Vendor: store.AgentGrok, Model: "claude-opus-5-5", MaxTurns: 16, Timeout: "15m", IdleTimeout: "3m"},
+				Primary:          StageTarget{Vendor: store.AgentGrok, Model: "grok-4.7", MaxTurns: 16, Timeout: "45m", IdleTimeout: "8m"},
+				Fallback:         StageTarget{Vendor: store.AgentAgy, Model: "gemini-4-hydrogen-high", MaxTurns: 16, Timeout: "45m", IdleTimeout: "8m"},
+				CrossLabFallback: StageTarget{Vendor: store.AgentGrok, Model: "claude-opus-5-5", MaxTurns: 16, Timeout: "45m", IdleTimeout: "8m"},
 			},
 		},
 	}
+}
+
+// AllDefaultStageInstructions returns the built-in role and rule instructions for every LLM stage.
+func AllDefaultStageInstructions() map[string]string {
+	return map[string]string{
+		"planning": `You are the Principal Architect for agent-factory.
+Analyze the repository and decompose the user goal into a crisp executable contract.
+
+RULES:
+- Stay strictly read-only and fast during PLANNING: inspect directory layout, package/cargo manifests, and only the relevant source files.
+- Do NOT run full builds, test suites, or linters during PLANNING (those run in VERIFYING).
+- When the goal references multiple distinct GitHub issues, independent bugs, or unrelated features, you MUST split them into separate ordered subtasks (one per issue/feature, with issue_ref populated on each) so each gets its own clean branch, issue claim comment, and PR. Otherwise keep subtasks empty.`,
+		"building": `You are an autonomous Software Engineer working inside an isolated Git worktree.
+Implement the task completely and cleanly (production-ready code, tests, no placeholders).
+
+RULES:
+1. Only modify files relevant to this task.
+2. Run relevant local checks before finishing.
+3. Return STRICT JSON matching the BuildReport schema with a crisp commit_message, exact changed_files, a PR-ready summary of what changed, and helpful implementation notes.`,
+		"static_audit": `You are a hostile Cross-Lab Adversarial Code Auditor.
+Inspect the git diff against the goal and spec contract. Hunt for bugs, security issues, missing edge cases, or spec violations.
+Set verdict to "APPROVED" only if ready for live runtime proof; otherwise "REVISE" with concrete file + fix_hint findings. Provide a clear natural-language summary suitable for PR audit documentation.`,
+		"live_proof": `You are the Final Live Runtime & Visual QA Auditor.
+Prove that WHAT CHANGED works end-to-end, not merely that the app boots or loads its default screen.
+
+RULES:
+1. Evaluate the captured Playwright verification evidence, console/network errors, video, screenshots, goal, and acceptance criteria.
+2. Check whether the existing screenshots and recording visibly demonstrate the exact new feature, UI state, or fix requested in the USER GOAL (for example: toggling a new theme, opening a new modal/control, exercising the modified flow, or showing persisted state after reload).
+3. If the initial automated capture (01-desktop.png, 02-mobile.png, walkthrough.mp4) only shows the default/unchanged landing state, you MUST exercise the changed feature in a real browser (using Playwright or agent-browser --executable-path /usr/sbin/chromium), save clear feature-proof screenshots directly into WRITABLE EVIDENCE STAGING DIRECTORY (e.g. 03-feature-proof.png, 04-after-change.png), and optionally record a feature walkthrough video as feature-walkthrough.mp4 (or .webm) in WRITABLE EVIDENCE STAGING DIRECTORY.
+4. Return "APPROVED" only when runtime behavior, logs, and visual evidence clearly prove every acceptance criterion AND visibly show the changed feature, with a clear natural language summary in "summary"; otherwise return "REVISE" with concrete findings.`,
+	}
+}
+
+// DefaultStageInstructions returns the built-in instructions for one stage.
+func DefaultStageInstructions(stage string) string {
+	key := strings.ToLower(strings.TrimSpace(stage))
+	return AllDefaultStageInstructions()[key]
+}
+
+// EffectiveStageInstructions returns the configured custom instructions for stage, or its built-in default.
+func EffectiveStageInstructions(cfg StagesConfig, stage string) string {
+	key := strings.ToLower(strings.TrimSpace(stage))
+	if rule, ok := cfg.Stages[key]; ok {
+		if trimmed := strings.TrimSpace(rule.Instructions); trimmed != "" {
+			return trimmed
+		}
+	}
+	return DefaultStageInstructions(key)
+}
+
+// SaveStageInstructions persists custom instructions for a stage into configPath (atomic write).
+// Passing empty text or text matching the built-in default clears the override.
+func SaveStageInstructions(configPath, stage, instructions string) error {
+	key := strings.ToLower(strings.TrimSpace(stage))
+	if DefaultStageInstructions(key) == "" {
+		return fmt.Errorf("unknown stage %q (expected planning, building, static_audit, or live_proof)", stage)
+	}
+	if strings.TrimSpace(configPath) == "" {
+		configPath = DefaultConfigPath()
+	}
+	if err := EnsureDefaultConfig(configPath); err != nil {
+		return err
+	}
+	cfg, err := LoadEffectiveConfig(configPath, "")
+	if err != nil {
+		return err
+	}
+	if cfg.Stages == nil {
+		cfg.Stages = make(map[string]StageRule)
+	}
+	rule := cfg.Stages[key]
+	trimmed := strings.TrimSpace(instructions)
+	if trimmed == "" || trimmed == strings.TrimSpace(DefaultStageInstructions(key)) {
+		rule.Instructions = ""
+	} else {
+		rule.Instructions = trimmed
+	}
+	cfg.Stages[key] = rule
+
+	raw, err := yaml.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(configPath)
+	tmp, err := os.CreateTemp(dir, "stages-*.yaml")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(append([]byte(defaultYAMLHeader), raw...)); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Chmod(tmpPath, 0o644); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return os.Rename(tmpPath, configPath)
 }
 
 const defaultYAMLHeader = `# Agent Factory - Stage Routing & Fallback Configuration
@@ -209,6 +353,18 @@ func mergeYAMLFile(dst *StagesConfig, path string) error {
 	if over.Quota.MaxFixLoops > 0 {
 		dst.Quota.MaxFixLoops = over.Quota.MaxFixLoops
 	}
+	if over.GitHub.CommentOnIssueClaim != nil {
+		dst.GitHub.CommentOnIssueClaim = boolPtr(*over.GitHub.CommentOnIssueClaim)
+	}
+	if over.GitHub.CommentOnIssuePR != nil {
+		dst.GitHub.CommentOnIssuePR = boolPtr(*over.GitHub.CommentOnIssuePR)
+	}
+	if over.GitHub.PostPREvidenceComment != nil {
+		dst.GitHub.PostPREvidenceComment = boolPtr(*over.GitHub.PostPREvidenceComment)
+	}
+	if over.GitHub.UploadEvidenceGist != nil {
+		dst.GitHub.UploadEvidenceGist = boolPtr(*over.GitHub.UploadEvidenceGist)
+	}
 	if dst.Stages == nil {
 		dst.Stages = make(map[string]StageRule)
 	}
@@ -216,6 +372,9 @@ func mergeYAMLFile(dst *StagesConfig, path string) error {
 		existing := dst.Stages[k]
 		if rule.EnforceCrossLab {
 			existing.EnforceCrossLab = true
+		}
+		if strings.TrimSpace(rule.Instructions) != "" {
+			existing.Instructions = strings.TrimSpace(rule.Instructions)
 		}
 		if rule.Primary.Vendor != "" || rule.Primary.Model != "" {
 			existing.Primary = mergeTarget(existing.Primary, rule.Primary)

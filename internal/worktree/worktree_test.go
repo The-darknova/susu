@@ -66,6 +66,13 @@ func TestWorktreeCreateCommitDiffRemove(t *testing.T) {
 	if _, err := os.Stat(wtPath); !os.IsNotExist(err) {
 		t.Fatalf("expected worktree directory to be removed")
 	}
+
+	if err := MergeLocal(repo, branch, base); err != nil {
+		t.Fatalf("MergeLocal failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "hello.txt")); err != nil {
+		t.Fatalf("expected hello.txt on base branch after local merge: %v", err)
+	}
 }
 
 func TestHasFileOverlap(t *testing.T) {

@@ -147,10 +147,45 @@ func DiffHash(worktreePath, baseBranch string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// Push pushes branchName in worktreePath to origin and sets upstream tracking.
+func Push(worktreePath, branchName string) error {
+	if _, err := runGit(worktreePath, "push", "-u", "origin", branchName); err != nil {
+		return fmt.Errorf("git push: %w", err)
+	}
+	return nil
+}
+
+// MergeLocal merges branchName into baseBranch inside repoPath without touching origin.
+func MergeLocal(repoPath, branchName, baseBranch string) error {
+	if strings.TrimSpace(repoPath) == "" || strings.TrimSpace(branchName) == "" {
+		return fmt.Errorf("repoPath and branchName are required for local merge")
+	}
+	status, err := runGit(repoPath, "status", "--porcelain")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(status) != "" {
+		return fmt.Errorf("repository %s has uncommitted local changes; clean it before local merge", repoPath)
+	}
+	if strings.TrimSpace(baseBranch) == "" {
+		baseBranch, err = DetectDefaultBranch(repoPath)
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := runGit(repoPath, "checkout", baseBranch); err != nil {
+		return err
+	}
+	if _, err := runGit(repoPath, "merge", "--no-ff", branchName, "-m", "Merge "+branchName); err != nil {
+		return err
+	}
+	return nil
+}
+
 // PushAndCreatePR pushes branchName to origin and opens a GitHub PR via `gh pr create`.
 func PushAndCreatePR(worktreePath, branchName, baseBranch, title, body string) (string, error) {
-	if _, err := runGit(worktreePath, "push", "-u", "origin", branchName); err != nil {
-		return "", fmt.Errorf("git push: %w", err)
+	if err := Push(worktreePath, branchName); err != nil {
+		return "", err
 	}
 	args := []string{"pr", "create", "--head", branchName, "--title", title, "--body", body}
 	if baseBranch != "" {

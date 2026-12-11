@@ -129,11 +129,11 @@ func planFromTarget(t StageTarget, reason string, usedFallback bool) RoutePlan {
 	}
 	timeout := t.Timeout
 	if timeout == "" {
-		timeout = "20m"
+		timeout = "90m"
 	}
 	idle := t.IdleTimeout
 	if idle == "" {
-		idle = "4m"
+		idle = "8m"
 	}
 	return RoutePlan{
 		Vendor:              t.Vendor,

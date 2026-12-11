@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/danny/agent-factory/internal/adapters"
+	ghclient "github.com/danny/agent-factory/internal/github"
 	"github.com/danny/agent-factory/internal/orchestrator"
 	"github.com/danny/agent-factory/internal/quota"
 	"github.com/danny/agent-factory/internal/server"
@@ -50,10 +51,16 @@ func main() {
 		err = cmdAttach(args)
 	case "approve":
 		err = cmdApprove(args)
+	case "validate":
+		err = cmdValidate(args)
+	case "instruct":
+		err = cmdInstruct(args)
 	case "reject":
 		err = cmdReject(args)
 	case "abort":
 		err = cmdAbort(args)
+	case "rm", "delete":
+		err = cmdRemove(args)
 	case "retry":
 		err = cmdRetry(args)
 	case "pause":
@@ -66,6 +73,8 @@ func main() {
 		err = cmdService(args)
 	case "doctor":
 		err = cmdDoctor()
+	case "completion":
+		err = cmdCompletion(args)
 	case "-h", "--help", "help":
 		printUsage()
 		return
@@ -85,20 +94,24 @@ func printUsage() {
 	fmt.Print(`agent-factory - Autonomous Multi-Agent Orchestrator (agy + grok)
 
 Usage:
-  factory serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20]
-  factory add "<goal>" --repo <path> [--title "..."] [--type auto|web|api|cli] [--priority 3] [--builder <vendor>] [--depends-on id1,id2]
+  factory serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20] [--runner <path>]
+  factory add "<goal>" [--repo <path>] [--kind auto|quick|research|docs|system_ops|coding] [--title "..."] [--issue <num|url>] [--type auto|web|api|cli] [--priority 3] [--builder <vendor>] [--depends-on id1,id2] [--timeout-profile standard|extended|unlimited]
   factory status
   factory inspect <task-id>
   factory watch [task-id] [--server http://127.0.0.1:4310]
   factory attach <task-id>
+  factory validate <task-id>
+  factory instruct <task-id> "<instruction>"
   factory approve <task-id>
   factory reject <task-id> --note "<feedback>"
   factory retry <task-id>
   factory abort <task-id>
+  factory rm <task-id>
   factory pause | resume
   factory config [show|init] [--config <path>] [--repo <path>]
-  factory service [install|uninstall|start|stop|restart|status|logs]
+  factory service [install|uninstall|start|stop|restart|status|logs] [--port 4310]
   factory doctor
+  factory completion <bash|zsh|fish>
 `)
 }
 
@@ -174,23 +187,61 @@ func cmdServe(args []string) error {
 
 func cmdAdd(args []string) error {
 	fs := flag.NewFlagSet("add", flag.ExitOnError)
-	repo := fs.String("repo", "", "Repository directory path")
+	repo := fs.String("repo", "", "Optional repository directory path")
+	kind := fs.String("kind", "auto", "Task kind: auto|quick|research|docs|system_ops|coding")
 	title := fs.String("title", "", "Optional short card title")
-	ptype := fs.String("type", "auto", "Project type: auto|web|api|cli")
+	issue := fs.String("issue", "", "Optional GitHub issue number or URL (e.g. 42 or https://github.com/owner/repo/issues/42)")
+	ptype := fs.String("type", "auto", "Project type (for coding): auto|web|api|cli")
 	priority := fs.Int("priority", 3, "Priority 1-5")
 	builder := fs.String("builder", "agy", "Primary builder vendor")
-	dependsOn := fs.String("depends-on", "", "Comma-separated parent task IDs that must merge first")
+	dependsOn := fs.String("depends-on", "", "Comma-separated parent task IDs that must complete first")
+	timeoutProfile := fs.String("timeout-profile", "standard", "Timeout profile: standard|extended|unlimited")
 	serverURL := fs.String("server", "http://127.0.0.1:4310", "Running daemon URL")
 	dbPath := fs.String("db", defaultDBPath(), "Fallback SQLite path if daemon is offline")
 	_ = fs.Parse(args)
 
 	goal := strings.TrimSpace(strings.Join(fs.Args(), " "))
-	if goal == "" || strings.TrimSpace(*repo) == "" {
-		return fmt.Errorf("usage: factory add \"<goal>\" --repo <path>")
+	if goal == "" && strings.TrimSpace(*issue) == "" {
+		return fmt.Errorf("usage: factory add \"<goal>\" [--repo <path>] [--kind auto|quick|research|docs|system_ops|coding]")
 	}
-	absRepo, err := filepath.Abs(*repo)
-	if err != nil {
-		return err
+	var absRepo string
+	if strings.TrimSpace(*repo) != "" {
+		var err error
+		absRepo, err = filepath.Abs(*repo)
+		if err != nil {
+			return err
+		}
+	}
+
+	issueRef := strings.TrimSpace(*issue)
+	if issueRef != "" {
+		parsedRef, ok := ghclient.ParseIssueRef(issueRef)
+		if !ok {
+			return fmt.Errorf("invalid --issue reference %q (expected 42, #42, owner/repo#42, or GitHub issue URL)", issueRef)
+		}
+		issueRef = parsedRef.Normalized()
+		if goal == "" {
+			if absRepo == "" {
+				return fmt.Errorf("--repo is required when fetching issue %s without an explicit goal", issueRef)
+			}
+			details, vErr := ghclient.New().ViewIssue(context.Background(), absRepo, issueRef)
+			if vErr != nil {
+				return fmt.Errorf("fetch issue %s: %w", issueRef, vErr)
+			}
+			if strings.TrimSpace(*title) == "" && strings.TrimSpace(details.Title) != "" {
+				*title = strings.TrimSpace(details.Title)
+			}
+			goal = strings.TrimSpace(details.Body)
+			if goal == "" {
+				goal = strings.TrimSpace(details.Title)
+			}
+			if goal == "" {
+				return fmt.Errorf("issue %s has empty title and body; pass an explicit goal", issueRef)
+			}
+			if strings.TrimSpace(details.URL) != "" {
+				issueRef = strings.TrimSpace(details.URL)
+			}
+		}
 	}
 
 	var deps []string
@@ -202,17 +253,20 @@ func cmdAdd(args []string) error {
 	}
 
 	payload := map[string]any{
-		"title":         *title,
-		"goal":          goal,
-		"repo_path":     absRepo,
-		"project_type":  *ptype,
-		"priority":      *priority,
-		"builder_agent": *builder,
-		"depends_on":    deps,
+		"title":           *title,
+		"goal":            goal,
+		"repo_path":       absRepo,
+		"task_kind":       *kind,
+		"project_type":    *ptype,
+		"priority":        *priority,
+		"builder_agent":   *builder,
+		"depends_on":      deps,
+		"timeout_profile": *timeoutProfile,
+		"issue_ref":       issueRef,
 	}
 	var respTask store.Task
 	if err := postJSON(*serverURL+"/api/tasks", payload, &respTask); err == nil {
-		fmt.Printf("Created %s [%s] (%s)\n", respTask.ID, respTask.Status, respTask.Title)
+		fmt.Printf("Created %s [%s/%s] (%s)\n", respTask.ID, respTask.Status, respTask.TaskKind, respTask.Title)
 		return nil
 	}
 
@@ -223,18 +277,21 @@ func cmdAdd(args []string) error {
 	}
 	defer s.Close()
 	t, err := s.CreateTask(store.CreateTaskInput{
-		Title:        *title,
-		Goal:         goal,
-		RepoPath:     absRepo,
-		ProjectType:  store.ProjectType(*ptype),
-		Priority:     *priority,
-		BuilderAgent: store.AgentVendor(*builder),
-		DependsOn:    deps,
+		Title:          *title,
+		Goal:           goal,
+		RepoPath:       absRepo,
+		TaskKind:       store.TaskKind(*kind),
+		ProjectType:    store.ProjectType(*ptype),
+		Priority:       *priority,
+		BuilderAgent:   store.AgentVendor(*builder),
+		DependsOn:      deps,
+		TimeoutProfile: *timeoutProfile,
+		IssueRef:       issueRef,
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Created %s [%s] (queued in SQLite; start daemon with `factory serve`)\n", t.ID, t.Status)
+	fmt.Printf("Created %s [%s/%s] (queued in SQLite; start daemon with `factory serve`)\n", t.ID, t.Status, t.TaskKind)
 	return nil
 }
 
@@ -264,9 +321,21 @@ func cmdStatus(args []string) error {
 
 	snap := quota.PollAgyUsage(context.Background())
 	fmt.Printf("AGY Quota: Gemini 5h=%d%% | Weekly=%d%% | Tasks=%d\n", snap.GeminiFiveHour, snap.GeminiWeekly, len(tasks))
-	fmt.Println(strings.Repeat("-", 78))
+	fmt.Println(strings.Repeat("-", 96))
 	for _, t := range tasks {
-		fmt.Printf("%-10s %-13s %-8s %s\n", t.ID, t.Status, t.BuilderAgent+"->"+t.AuditorAgent, t.Title)
+		kind := string(t.TaskKind)
+		if kind == "" {
+			kind = "auto"
+		}
+		stateLabel := string(t.Status)
+		if t.SubStage != "" {
+			stateLabel += " (" + t.SubStage + ")"
+		}
+		prefix := ""
+		if t.ParentID != "" {
+			prefix = "  -> "
+		}
+		fmt.Printf("%-10s %-10s %-24s %-11s %s%s\n", t.ID, kind, stateLabel, t.BuilderAgent+"->"+t.AuditorAgent, prefix, t.Title)
 	}
 	return nil
 }
@@ -299,8 +368,49 @@ func cmdInspect(args []string) error {
 		return err
 	}
 	ev, _ := s.GetEvidence(id)
-	b, _ := json.MarshalIndent(map[string]any{"task": t, "evidence": ev}, "", "  ")
+	children, _ := s.ListChildTasks(id)
+	msgs, _ := s.ListTaskMessages(id)
+	b, _ := json.MarshalIndent(map[string]any{"task": t, "evidence": ev, "children": children, "messages": msgs}, "", "  ")
 	fmt.Println(string(b))
+	return nil
+}
+
+func cmdValidate(args []string) error {
+	fs := flag.NewFlagSet("validate", flag.ExitOnError)
+	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
+	_ = fs.Parse(args)
+	if len(fs.Args()) < 1 {
+		return fmt.Errorf("usage: factory validate <task-id>")
+	}
+	id := fs.Args()[0]
+	var t store.Task
+	if err := postJSON(*serverURL+"/api/tasks/"+id+"/validate", map[string]any{}, &t); err != nil {
+		return err
+	}
+	fmt.Printf("Validated %s -> %s\n", t.ID, t.Status)
+	return nil
+}
+
+func cmdInstruct(args []string) error {
+	fs := flag.NewFlagSet("instruct", flag.ExitOnError)
+	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
+	_ = fs.Parse(args)
+	if len(fs.Args()) < 2 {
+		return fmt.Errorf("usage: factory instruct <task-id> \"<instruction>\"")
+	}
+	id := fs.Args()[0]
+	instruction := strings.TrimSpace(strings.Join(fs.Args()[1:], " "))
+	if instruction == "" {
+		return fmt.Errorf("instruction cannot be empty")
+	}
+	var res orchestrator.InstructResult
+	if err := postJSON(*serverURL+"/api/tasks/"+id+"/instruct", map[string]string{"instruction": instruction}, &res); err != nil {
+		return err
+	}
+	fmt.Printf("[%s] Mode: %s | Status: %s\n\n%s\n", res.Task.ID, res.Directive.Mode, res.Task.Status, res.Directive.ReplyMarkdown)
+	for _, l := range res.ActionLogs {
+		fmt.Printf("- %s\n", l)
+	}
 	return nil
 }
 
@@ -350,6 +460,38 @@ func cmdAbort(args []string) error {
 		return err
 	}
 	fmt.Printf("Aborted %s -> %s\n", t.ID, t.Status)
+	return nil
+}
+
+func cmdRemove(args []string) error {
+	fs := flag.NewFlagSet("rm", flag.ExitOnError)
+	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
+	dbPath := fs.String("db", defaultDBPath(), "Fallback SQLite path if daemon is offline")
+	_ = fs.Parse(args)
+	if len(fs.Args()) < 1 {
+		return fmt.Errorf("usage: factory rm <task-id>")
+	}
+	id := fs.Args()[0]
+
+	var resp map[string]any
+	if err := deleteJSON(*serverURL+"/api/tasks/"+id, &resp); err == nil {
+		fmt.Printf("Removed %s\n", id)
+		return nil
+	} else if !strings.Contains(err.Error(), "connect") && !strings.Contains(err.Error(), "refused") {
+		return err
+	}
+
+	// Fallback to local cleanup when daemon is offline.
+	s, err := store.Open(*dbPath)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	orch := orchestrator.New(s, orchestrator.Config{})
+	if err := orch.DeleteTask(id); err != nil {
+		return err
+	}
+	fmt.Printf("Removed %s\n", id)
 	return nil
 }
 
@@ -803,6 +945,27 @@ func postJSON(url string, payload any, out any) error {
 	b, _ := json.Marshal(payload)
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Post(url, "application/json", bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	if out != nil {
+		return json.Unmarshal(body, out)
+	}
+	return nil
+}
+
+func deleteJSON(url string, out any) error {
+	req, err := http.NewRequest(http.MethodDelete, url, nil)
+	if err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
