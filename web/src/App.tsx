@@ -29,8 +29,8 @@ import type {
 } from "./types";
 import { COLUMNS, isActiveStatus, isTerminalDone, parseDependsOn } from "./utils";
 
-const MOTION_STORAGE_KEY = "agent-factory-motion";
-const THEME_STORAGE_KEY = "agent-factory-theme";
+const MOTION_STORAGE_KEY = "susu-motion";
+const THEME_STORAGE_KEY = "susu-theme";
 
 function renderLaneIcon(key: string) {
   switch (key) {

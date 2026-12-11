@@ -5,7 +5,7 @@
 
 ## Context
 
-`agent-factory` originally assumed every card targeted a local Git repository and followed a fixed coding pipeline (`INTAKE -> PLANNING -> READY -> BUILDING -> VERIFYING -> STATIC_AUDIT -> LIVE_PROOF -> HUMAN_GATE -> MERGED`). While robust for software engineering, that model forced unnecessary worktree setup, Playwright captures, and PR approval on non-coding workflows such as quick answers, research, documentation writing, and system troubleshooting.
+`susu` originally assumed every card targeted a local Git repository and followed a fixed coding pipeline (`INTAKE -> PLANNING -> READY -> BUILDING -> VERIFYING -> STATIC_AUDIT -> LIVE_PROOF -> HUMAN_GATE -> MERGED`). While robust for software engineering, that model forced unnecessary worktree setup, Playwright captures, and PR approval on non-coding workflows such as quick answers, research, documentation writing, and system troubleshooting.
 
 ## Decision
 
@@ -20,7 +20,7 @@
 
 3. **Option A Grouped Parent-Child Execution**:
    - When the Planner decomposes a task into 2-6 DAG subtasks, child cards remain grouped under the parent card (collapsed inside a card dropdown and an accordion in the drawer) while the parent stays in `RUNNING` (`waiting_children`).
-   - For `coding`, subtasks share the parent's single Git branch and worktree (`~/.local/share/agent-factory/worktrees/`), serialized per parent via `parentMu`. Only the parent owns worktree cleanup and unified `VERIFYING -> LIVE_PROOF -> HUMAN_GATE` aggregation.
+   - For `coding`, subtasks share the parent's single Git branch and worktree (`~/.local/share/susu/worktrees/`), serialized per parent via `parentMu`. Only the parent owns worktree cleanup and unified `VERIFYING -> LIVE_PROOF -> HUMAN_GATE` aggregation.
 
 4. **Interactive Human Gate with Threaded Memory (`task_messages`)**:
    - `HUMAN_GATE` supports both one-click `Validate & Done` (`POST /api/tasks/{id}/validate`) and a free-text Command/Instruction box (`POST /api/tasks/{id}/instruct`) backed by persistent `task_messages`.
@@ -32,5 +32,5 @@
 
 ## Consequences
 
-- Non-coding tasks work with zero `--repo` flag (`factory add "What is the weather in Paris?"`) and reach `DONE` cleanly without forcing a PR.
+- Non-coding tasks work with zero `--repo` flag (`susu add "What is the weather in Paris?"`) and reach `DONE` cleanly without forcing a PR.
 - Existing SQLite databases migrate idempotently via `ensureTaskColumns` and `task_messages` creation, and legacy `/approve` + `/reject` flows remain fully supported.

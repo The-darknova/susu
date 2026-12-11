@@ -7,7 +7,7 @@ build-web:
 
 build: build-web
 	mkdir -p bin
-	go build -o bin/factory ./cmd/factory
+	go build -o bin/susu ./cmd/susu
 
 test:
 	go test -race ./...
@@ -20,8 +20,8 @@ check: lint test build
 
 install: build
 	mkdir -p ~/.local/bin ~/.agents/skills
-	ln -sf $(CURDIR)/bin/factory ~/.local/bin/factory
-	ln -sfn $(CURDIR)/.agents/skills/agent-factory ~/.agents/skills/agent-factory
+	ln -sf $(CURDIR)/bin/susu ~/.local/bin/susu
+	ln -sfn $(CURDIR)/.agents/skills/susu ~/.agents/skills/susu
 
 clean:
 	rm -rf bin internal/server/dist web/dist

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/danny/agent-factory/internal/adapters"
+	"github.com/danny/susu/internal/adapters"
 )
 
 const maxPlannedSubtasks = 6

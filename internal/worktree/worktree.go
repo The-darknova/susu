@@ -13,13 +13,13 @@ import (
 
 var nonSlugRE = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// DefaultBaseRoot returns ~/.local/share/agent-factory/worktrees so target repos stay clean.
+// DefaultBaseRoot returns ~/.local/share/susu/worktrees so target repos stay clean.
 func DefaultBaseRoot() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".local", "share", "agent-factory", "worktrees"), nil
+	return filepath.Join(home, ".local", "share", "susu", "worktrees"), nil
 }
 
 // DetectDefaultBranch resolves the repo's main branch (origin/HEAD, main, master, or current HEAD branch).

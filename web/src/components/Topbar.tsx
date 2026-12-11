@@ -63,7 +63,7 @@ export function Topbar({
         </span>
 
         <div className="brand-title-wrap">
-          <h1>AGENT FACTORY</h1>
+          <h1>SUSU</h1>
           <span className="brand-subtitle">Autonomous Orchestration</span>
         </div>
 

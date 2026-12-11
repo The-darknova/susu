@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/danny/agent-factory/internal/store"
+	"github.com/danny/susu/internal/store"
 )
 
 // Run executes any configured CLI coding agent headlessly with structured JSON schema output,
@@ -23,7 +23,7 @@ import (
 func Run(ctx context.Context, req RunRequest) (*RunResult, error) {
 	if req.LogDir == "" {
 		home, _ := os.UserHomeDir()
-		req.LogDir = filepath.Join(home, ".local", "share", "agent-factory", "logs")
+		req.LogDir = filepath.Join(home, ".local", "share", "susu", "logs")
 	}
 	if err := os.MkdirAll(req.LogDir, 0o755); err != nil {
 		return nil, fmt.Errorf("mkdir log dir: %w", err)

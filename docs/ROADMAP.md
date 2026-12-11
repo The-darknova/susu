@@ -1,11 +1,11 @@
-# Agent Factory Roadmap
+# Susu Roadmap
 
 ## Phase 1: Core Engine & Browser Proof (Completed)
-- Pure-Go SQLite state machine and isolated Git worktrees under `~/.local/share/agent-factory/worktrees/`
+- Pure-Go SQLite state machine and isolated Git worktrees under `~/.local/share/susu/worktrees/`
 - `agy` and `grok` headless adapters (`stream-json` + `--json-schema`)
 - Quota poller (`agy usage`), 4-tier model router, and SHA-256 cycle breaker
 - 2-layer real browser engine: `agent-browser` CLI + Playwright `.mp4`/`.png` proof runner with fail-closed `ValidateEvidence`
-- Embedded React/Vite Kanban Web Board + `factory` CLI + `gh pr create` push gate
+- Embedded React/Vite Kanban Web Board + `susu` CLI + `gh pr create` push gate
 
 ## Phase 2: Universal Task Engine & Grouped Review (Completed)
 - Deterministic `TaskKind` routing (`quick`, `research`, `docs`, `system_ops`, `coding`) with optional `--repo`
@@ -15,6 +15,6 @@
 - Polymorphic fail-closed evidence validation (`ValidateEvidenceByKind`) and two-tier `system_ops` safety gating
 
 ## Phase 3: Fleet & Ecosystem Hardening
-- Per-repo `.factory.yaml` override profiles (custom build/dev/test commands and protected path rules)
+- Per-repo `.susu.yaml` override profiles (custom build/dev/test commands and protected path rules)
 - Webhook triggers from GitHub Issues / Linear
 - Automated nightly dependency/security audit cards under strict off-peak quota budgets

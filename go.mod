@@ -1,4 +1,4 @@
-module github.com/danny/agent-factory
+module github.com/danny/susu
 
 go 1.27.4
 

@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/danny/agent-factory/internal/adapters"
-	ghclient "github.com/danny/agent-factory/internal/github"
-	"github.com/danny/agent-factory/internal/proof"
-	"github.com/danny/agent-factory/internal/quota"
-	"github.com/danny/agent-factory/internal/store"
-	"github.com/danny/agent-factory/internal/worktree"
+	"github.com/danny/susu/internal/adapters"
+	ghclient "github.com/danny/susu/internal/github"
+	"github.com/danny/susu/internal/proof"
+	"github.com/danny/susu/internal/quota"
+	"github.com/danny/susu/internal/store"
+	"github.com/danny/susu/internal/worktree"
 )
 
 // Config configures the orchestrator daemon.
@@ -57,13 +57,13 @@ func New(s *store.Store, cfg Config) *Orchestrator {
 		cfg.MinAgyQuotaPct = 20
 	}
 	if cfg.WorktreesRoot == "" {
-		cfg.WorktreesRoot = filepath.Join(home, ".local", "share", "agent-factory", "worktrees")
+		cfg.WorktreesRoot = filepath.Join(home, ".local", "share", "susu", "worktrees")
 	}
 	if cfg.EvidenceRoot == "" {
-		cfg.EvidenceRoot = filepath.Join(home, ".local", "share", "agent-factory", "evidence")
+		cfg.EvidenceRoot = filepath.Join(home, ".local", "share", "susu", "evidence")
 	}
 	if cfg.LogsRoot == "" {
-		cfg.LogsRoot = filepath.Join(home, ".local", "share", "agent-factory", "logs")
+		cfg.LogsRoot = filepath.Join(home, ".local", "share", "susu", "logs")
 	}
 	if cfg.ConfigPath == "" {
 		cfg.ConfigPath = quota.DefaultConfigPath()
@@ -1099,7 +1099,7 @@ func (o *Orchestrator) runLiveProofStage(ctx context.Context, t *store.Task) {
 		screenshotPaths = append(screenshotPaths, filepath.Join(evDir, sc.Path))
 	}
 
-	stagingDir := filepath.Join(os.TempDir(), "agent-factory-evidence-"+t.ID)
+	stagingDir := filepath.Join(os.TempDir(), "susu-evidence-"+t.ID)
 	_ = os.RemoveAll(stagingDir)
 	_ = os.MkdirAll(stagingDir, 0o755)
 	defer os.RemoveAll(stagingDir)
@@ -1199,7 +1199,7 @@ Return STRICT JSON AuditVerdict:
 	t.SubStage = "ready_for_review"
 	_ = o.store.UpdateTask(t)
 	if err := o.store.Transition(t, store.StatusHumanGate, "Verified evidence ready for human sign-off"); err == nil {
-		notifyDesktop("Agent Factory: Ready for Review", fmt.Sprintf("%s (%s) passed audit with video/screenshot proof.", t.Title, t.ID))
+		notifyDesktop("Susu: Ready for Review", fmt.Sprintf("%s (%s) passed audit with video/screenshot proof.", t.Title, t.ID))
 	}
 }
 
@@ -1233,7 +1233,7 @@ func (o *Orchestrator) blockTask(t *store.Task, stage, reason string) {
 	t.SubStage = "blocked"
 	_ = o.store.UpdateTask(t)
 	_ = o.store.Transition(t, store.StatusBlocked, fmt.Sprintf("Blocked at %s: %s", stage, truncate(reason, 220)))
-	notifyDesktop("Agent Factory: Task Blocked", fmt.Sprintf("%s (%s) blocked at %s", t.Title, t.ID, stage))
+	notifyDesktop("Susu: Task Blocked", fmt.Sprintf("%s (%s) blocked at %s", t.Title, t.ID, stage))
 }
 
 func (o *Orchestrator) invokeAgentWithFallback(ctx context.Context, t *store.Task, stageKey, stageLabel string, cfg quota.StagesConfig, plan quota.RoutePlan, workDir, prompt, schema string) (*adapters.RunResult, quota.RoutePlan, error) {

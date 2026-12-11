@@ -1,6 +1,6 @@
 package adapters
 
-import "github.com/danny/agent-factory/internal/store"
+import "github.com/danny/susu/internal/store"
 
 // PlannedSubtask describes one atomic child card proposed by the Planner when decomposing a large task.
 type PlannedSubtask struct {

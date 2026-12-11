@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/danny/agent-factory/internal/adapters"
-	"github.com/danny/agent-factory/internal/proof"
-	"github.com/danny/agent-factory/internal/store"
-	"github.com/danny/agent-factory/internal/worktree"
+	"github.com/danny/susu/internal/adapters"
+	"github.com/danny/susu/internal/proof"
+	"github.com/danny/susu/internal/store"
+	"github.com/danny/susu/internal/worktree"
 )
 
 // InstructResult summarizes the outcome of a Human Gate instruction handled by the Planner.

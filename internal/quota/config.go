@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/danny/agent-factory/internal/store"
+	"github.com/danny/susu/internal/store"
 	"gopkg.in/yaml.v3"
 )
 
@@ -136,13 +136,13 @@ func DefaultVendors() map[string]VendorSpec {
 	}
 }
 
-// DefaultConfigPath returns ~/.config/agent-factory/stages.yaml.
+// DefaultConfigPath returns ~/.config/susu/stages.yaml.
 func DefaultConfigPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "stages.yaml"
 	}
-	return filepath.Join(home, ".config", "agent-factory", "stages.yaml")
+	return filepath.Join(home, ".config", "susu", "stages.yaml")
 }
 
 // DefaultStagesConfig returns the built-in stage routing defaults.
@@ -188,7 +188,7 @@ func DefaultStagesConfig() StagesConfig {
 // AllDefaultStageInstructions returns the built-in role and rule instructions for every LLM stage.
 func AllDefaultStageInstructions() map[string]string {
 	return map[string]string{
-		"planning": `You are the Principal Architect for agent-factory.
+		"planning": `You are the Principal Architect for Susu.
 Analyze the repository and decompose the user goal into a crisp executable contract.
 
 RULES:
@@ -288,8 +288,8 @@ func SaveStageInstructions(configPath, stage, instructions string) error {
 	return os.Rename(tmpPath, configPath)
 }
 
-const defaultYAMLHeader = `# Agent Factory - Stage Routing & Fallback Configuration
-# Hot-reloaded before every stage. Optional per-repo overrides live at <repo>/.factory/stages.yaml.
+const defaultYAMLHeader = `# Susu - Stage Routing & Fallback Configuration
+# Hot-reloaded before every stage. Optional per-repo overrides live at <repo>/.susu/stages.yaml.
 
 `
 
@@ -313,7 +313,7 @@ func EnsureDefaultConfig(path string) error {
 	return os.WriteFile(path, append([]byte(defaultYAMLHeader), raw...), 0o644)
 }
 
-// LoadEffectiveConfig loads defaults -> global stages.yaml -> optional <repo>/.factory/stages.yaml.
+// LoadEffectiveConfig loads defaults -> global stages.yaml -> optional <repo>/.susu/stages.yaml.
 func LoadEffectiveConfig(globalPath, repoPath string) (StagesConfig, error) {
 	cfg := DefaultStagesConfig()
 	if strings.TrimSpace(globalPath) == "" {
@@ -325,7 +325,7 @@ func LoadEffectiveConfig(globalPath, repoPath string) (StagesConfig, error) {
 	}
 
 	if strings.TrimSpace(repoPath) != "" {
-		repoOverride := filepath.Join(repoPath, ".factory", "stages.yaml")
+		repoOverride := filepath.Join(repoPath, ".susu", "stages.yaml")
 		if err := mergeYAMLFile(&cfg, repoOverride); err != nil && !os.IsNotExist(err) {
 			return cfg, fmt.Errorf("load repo stages override %s: %w", repoOverride, err)
 		}

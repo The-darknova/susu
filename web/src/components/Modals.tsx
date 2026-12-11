@@ -391,7 +391,7 @@ export function RoutingModal({ routingConfig, onSaveInstructions, onClose }: Rou
             />
 
             <div className="instructions-hint">
-              Dynamic task context (goal, JSON spec contract, git diff, Playwright evidence, and output schema) is automatically appended by the orchestrator. Per-repo overrides in <code>.factory/stages.yaml</code> take precedence.
+              Dynamic task context (goal, JSON spec contract, git diff, Playwright evidence, and output schema) is automatically appended by the orchestrator. Per-repo overrides in <code>.susu/stages.yaml</code> take precedence.
             </div>
 
             <div className="actions-row" style={{ justifyContent: "space-between" }}>

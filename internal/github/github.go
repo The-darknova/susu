@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/danny/agent-factory/internal/adapters"
-	"github.com/danny/agent-factory/internal/proof"
-	"github.com/danny/agent-factory/internal/store"
+	"github.com/danny/susu/internal/adapters"
+	"github.com/danny/susu/internal/proof"
+	"github.com/danny/susu/internal/store"
 )
 
 const (
@@ -371,12 +371,12 @@ func (c *Client) UploadScreenshotsToGist(ctx context.Context, taskID, evidenceDi
 	defer os.RemoveAll(initDir)
 
 	readmePath := filepath.Join(initDir, "README.md")
-	readmeBody := fmt.Sprintf("# Agent Factory Evidence (%s)\n\nVerification screenshots captured by `agent-factory`.\n", taskID)
+	readmeBody := fmt.Sprintf("# Susu Evidence (%s)\n\nVerification screenshots captured by `susu`.\n", taskID)
 	if err := os.WriteFile(readmePath, []byte(readmeBody), 0o644); err != nil {
 		return "", nil, err
 	}
 
-	out, err := c.exec(ctx, initDir, "gh", "gist", "create", "--desc", fmt.Sprintf("agent-factory evidence %s", taskID), readmePath)
+	out, err := c.exec(ctx, initDir, "gh", "gist", "create", "--desc", fmt.Sprintf("susu evidence %s", taskID), readmePath)
 	if err != nil {
 		return "", nil, err
 	}
@@ -519,7 +519,7 @@ func FormatIssueClaimComment(in ClaimCommentInput) string {
 	}
 
 	var b strings.Builder
-	b.WriteString("### Agent Factory: Claiming Issue\n\n")
+	b.WriteString("### Susu: Claiming Issue\n\n")
 	b.WriteString(defaultAgentClaimNote + "\n\n")
 	b.WriteString("| Field | Value |\n")
 	b.WriteString("| :--- | :--- |\n")
@@ -554,7 +554,7 @@ type DecomposedCommentInput struct {
 // FormatIssueDecomposedComment formats the epic decomposition status update for a linked issue.
 func FormatIssueDecomposedComment(in DecomposedCommentInput) string {
 	var b strings.Builder
-	b.WriteString("### Agent Factory: Task Plan Decomposed\n\n")
+	b.WriteString("### Susu: Task Plan Decomposed\n\n")
 	fmt.Fprintf(&b, "Parent task `%s` was split into %d ordered subtasks that will produce focused PRs:\n\n",
 		in.ParentTaskID, len(in.Subtasks))
 	if s := strings.TrimSpace(in.Summary); s != "" {
@@ -683,7 +683,7 @@ type EvidenceCommentInput struct {
 // deterministic command outputs, and pipeline telemetry.
 func FormatPREvidenceComment(in EvidenceCommentInput) string {
 	var b strings.Builder
-	b.WriteString("## Agent Factory: Verification & Evidence Report\n\n")
+	b.WriteString("## Susu: Verification & Evidence Report\n\n")
 
 	if in.Task != nil {
 		fmt.Fprintf(&b, "- **Task:** `%s`", in.Task.ID)
@@ -816,7 +816,7 @@ type IssuePRCommentInput struct {
 // FormatIssuePRReadyComment formats the completion comment posted on the linked GitHub issue when a PR opens.
 func FormatIssuePRReadyComment(in IssuePRCommentInput) string {
 	var b strings.Builder
-	b.WriteString("### Agent Factory: Pull Request Ready\n\n")
+	b.WriteString("### Susu: Pull Request Ready\n\n")
 	fmt.Fprintf(&b, "A pull request has been opened and verified for task `%s`:\n\n", in.TaskID)
 	fmt.Fprintf(&b, "- **Pull Request:** %s\n", in.PRURL)
 	if strings.TrimSpace(in.HeadSHA) != "" {

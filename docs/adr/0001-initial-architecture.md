@@ -1,4 +1,4 @@
-# ADR 0001: Initial Architecture of agent-factory
+# ADR 0001: Initial Architecture of susu
 
 - Status: Accepted
 - Date: 2026-12-09
@@ -9,8 +9,8 @@ Running single-session coding assistants requires constant human supervision to 
 
 ## Decision
 
-1. **Single-Binary Control Plane in Go**: Use Go (`modernc.org/sqlite`) with an embedded React/Vite Web UI (`//go:embed`) so deployment is a single `factory` binary with zero runtime database dependencies.
-2. **External Git Worktrees**: Create isolated worktrees under `~/.local/share/agent-factory/worktrees/` so target repositories remain untouched until a PR is approved.
+1. **Single-Binary Control Plane in Go**: Use Go (`modernc.org/sqlite`) with an embedded React/Vite Web UI (`//go:embed`) so deployment is a single `susu` binary with zero runtime database dependencies.
+2. **External Git Worktrees**: Create isolated worktrees under `~/.local/share/susu/worktrees/` so target repositories remain untouched until a PR is approved.
 3. **Cross-Lab Adversarial Auditing**: Separate Builder and Auditor across vendor boundaries (`agy` <-> `grok`) to eliminate shared blind spots.
 4. **Two-Layer Real Browser Verification**: Provide `agent-browser` CLI for interactive exploratory auditing by agents, backed by a deterministic Bun/Playwright proof runner (`runners/playwright-proof.ts`) and `ffmpeg` `.mp4` transcoder for fail-closed evidence verification (`evidence.json` bound to `commit_sha` + SHA-256 hashes + `ffprobe` duration check).
 5. **Code-Enforced Quota & Cycle Breakers**: Enforce `agy usage` quota floors, `--max-turns`/`--print-timeout` limits, max 2 fix-loop caps, and SHA-256 error-cycle detection deterministically in Go.

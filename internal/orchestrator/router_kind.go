@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/danny/agent-factory/internal/adapters"
-	"github.com/danny/agent-factory/internal/proof"
-	"github.com/danny/agent-factory/internal/store"
-	"github.com/danny/agent-factory/internal/worktree"
+	"github.com/danny/susu/internal/adapters"
+	"github.com/danny/susu/internal/proof"
+	"github.com/danny/susu/internal/store"
+	"github.com/danny/susu/internal/worktree"
 )
 
 func (o *Orchestrator) reconcileParentGroup(ctx context.Context, parent *store.Task) {
@@ -98,7 +98,7 @@ func (o *Orchestrator) reconcileParentGroup(ctx context.Context, parent *store.T
 	}
 	_ = o.store.UpdateTask(parent)
 	if err := o.store.Transition(parent, store.StatusHumanGate, fmt.Sprintf("Grouped %d subtasks ready for Human Gate", nonCancelled)); err == nil {
-		notifyDesktop("Agent Factory: Ready for Review", fmt.Sprintf("%s (%s) completed all subtasks.", parent.Title, parent.ID))
+		notifyDesktop("Susu: Ready for Review", fmt.Sprintf("%s (%s) completed all subtasks.", parent.Title, parent.ID))
 	}
 }
 
@@ -296,7 +296,7 @@ func (o *Orchestrator) runGenericRunner(ctx context.Context, t *store.Task) {
 		t.SubStage = "awaiting_approval"
 		_ = o.store.UpdateTask(t)
 		if err := o.store.Transition(t, store.StatusHumanGate, fmt.Sprintf("Diagnosis ready with %d gated action(s) awaiting human approval", len(proposed))); err == nil {
-			notifyDesktop("Agent Factory: Action Approval Needed", fmt.Sprintf("%s (%s) proposed privileged/destructive action(s).", t.Title, t.ID))
+			notifyDesktop("Susu: Action Approval Needed", fmt.Sprintf("%s (%s) proposed privileged/destructive action(s).", t.Title, t.ID))
 		}
 		return
 	}
@@ -331,7 +331,7 @@ func (o *Orchestrator) runGenericRunner(ctx context.Context, t *store.Task) {
 	t.SubStage = "ready_for_review"
 	_ = o.store.UpdateTask(t)
 	if err := o.store.Transition(t, store.StatusHumanGate, "Result ready for Human Gate"); err == nil {
-		notifyDesktop("Agent Factory: Ready for Review", fmt.Sprintf("%s (%s) is ready for review.", t.Title, t.ID))
+		notifyDesktop("Susu: Ready for Review", fmt.Sprintf("%s (%s) is ready for review.", t.Title, t.ID))
 	}
 }
 
@@ -554,6 +554,6 @@ Return STRICT JSON matching the AuditVerdict schema:
 	t.SubStage = "ready_for_review"
 	_ = o.store.UpdateTask(t)
 	if err := o.store.Transition(t, store.StatusHumanGate, "Audit approved; ready for Human Gate"); err == nil {
-		notifyDesktop("Agent Factory: Ready for Review", fmt.Sprintf("%s (%s) passed audit.", t.Title, t.ID))
+		notifyDesktop("Susu: Ready for Review", fmt.Sprintf("%s (%s) passed audit.", t.Title, t.ID))
 	}
 }

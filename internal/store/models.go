@@ -2,7 +2,7 @@ package store
 
 import "time"
 
-// TaskStatus represents a lane in the agent-factory Kanban state machine.
+// TaskStatus represents a lane in the Susu Kanban state machine.
 type TaskStatus string
 
 const (

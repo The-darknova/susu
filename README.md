@@ -1,4 +1,4 @@
-# agent-factory
+# susu
 
 Autonomous multi-agent software engineering orchestrator built in Go + embedded React/Vite. It coordinates any CLI coding agent (`agy`, `grok`, `claude`, `codex`, `pi`, `omp`, `opencode`, or custom CLIs) across isolated Git worktrees, enforces hard quota limits and idle watchdogs in code, runs cross-lab adversarial code and real-Chromium visual audits, and hands you a fail-closed video + screenshot evidence bundle for final PR approval.
 
@@ -7,7 +7,7 @@ Autonomous multi-agent software engineering orchestrator built in Go + embedded 
 ## Core Principles
 
 - **Human at Intake and Final Gate Only**: Drop a task goal at the start, then review verified video/screenshot/diff evidence and click **Approve & Push PR** at the end. Agents coordinate planning, implementation, verification, and auditing autonomously via typed JSON contracts.
-- **Zero Target Repo Pollution**: Every task runs inside an external Git worktree under `~/.local/share/agent-factory/worktrees/`. Your working repositories stay untouched until you approve a PR.
+- **Zero Target Repo Pollution**: Every task runs inside an external Git worktree under `~/.local/share/susu/worktrees/`. Your working repositories stay untouched until you approve a PR.
 - **Cross-Lab Adversarial Auditing**: The auditor model family is always enforced to differ from the builder model family (`agy` <-> `grok`, or `claude-opus-5-5` fallback) so no model grades its own work.
 - **Fail-Closed Media Evidence**: Web tasks cannot enter `HUMAN_GATE` unless Playwright captures desktop + mobile `.png` screenshots and a walkthrough `.mp4` video with `0` console/5xx errors, matching `commit_sha`, valid SHA-256 digests, and `ffprobe` duration `> 0`.
 - **Code-Enforced Governance**: Quota floors (`agy usage` polling), max fix-loop caps, SHA-256 failure-cycle breakers, and activity-based idle watchdogs live in Go orchestrator code, never in prompts.
@@ -17,11 +17,11 @@ Autonomous multi-agent software engineering orchestrator built in Go + embedded 
 ## Architecture & Kanban State Machine
 
 ```text
-  [ YOU ] ---> (1) factory add / Web Board "+ New Task"
+  [ YOU ] ---> (1) susu add / Web Board "+ New Task"
                         |
                         v
   +=======================================================================+
-  |           AGENT FACTORY CONTROL PLANE (Go + SQLite + SSE)             |
+  |           SUSU CONTROL PLANE (Go + SQLite + SSE)             |
   |  State Machine | Quota Floor | Idle Watchdog | SHA-256 Cycle Breaker  |
   +=======================================================================+
         |                   |                   |                 |
@@ -54,7 +54,7 @@ Autonomous multi-agent software engineering orchestrator built in Go + embedded 
 | `INTAKE` | Human | Newly queued goal awaiting decomposition. |
 | `PLANNING` | Planner Agent | Inspects target repo and emits strict `TaskSpec` JSON (`project_type`, `acceptance_criteria`, `owned_files`, `verify_commands`, `dev_command`, `dev_ready_url`). |
 | `READY` | Orchestrator | Waits for concurrency slot and verifies zero `owned_files` overlap with active cards. |
-| `BUILDING` | Builder Agent | Creates `factory/<id>-<slug>` worktree, implements code + tests, commits changes. On retries, inspects `git status`/`git diff` and continues from partial work. |
+| `BUILDING` | Builder Agent | Creates `susu/<id>-<slug>` worktree, implements code + tests, commits changes. On retries, inspects `git status`/`git diff` and continues from partial work. |
 | `VERIFYING` | Shell Runner | Executes deterministic `verify_commands` inside the worktree (0 LLM tokens). |
 | `STATIC_AUDIT` | Cross-Lab Auditor | Reviews `git diff` against `TaskSpec` and emits `APPROVED`, `REVISE`, or `ESCALATE`. |
 | `LIVE_PROOF` | Playwright + Auditor | Boots app on ephemeral port (`4400-4499`), captures `.mp4` + `.png` + `trace.zip`, runs multimodal/exploratory `agent-browser` QA, and passes fail-closed `ValidateEvidence`. |
@@ -75,23 +75,23 @@ Autonomous multi-agent software engineering orchestrator built in Go + embedded 
 ### Build, Install & Verify
 
 ```sh
-make check          # Runs go vet, tsc --noEmit, go test -race ./..., and builds bin/factory
-make install        # Symlinks bin/factory -> ~/.local/bin/factory and installs the agent-factory skill
-factory doctor      # Verifies all binaries, Playwright runner, and agy usage telemetry
+make check          # Runs go vet, tsc --noEmit, go test -race ./..., and builds bin/susu
+make install        # Symlinks bin/susu -> ~/.local/bin/susu and installs the susu skill
+susu doctor      # Verifies all binaries, Playwright runner, and agy usage telemetry
 ```
 
-`make install` installs both `~/.local/bin/factory` and the bundled `agent-factory` skill at `~/.agents/skills/agent-factory`, allowing any AI agent (`agy`, `grok`, etc.) to control the orchestrator in natural language.
+`make install` installs both `~/.local/bin/susu` and the bundled `susu` skill at `~/.agents/skills/susu`, allowing any AI agent (`agy`, `grok`, etc.) to control the orchestrator in natural language.
 
 ### Start the Daemon & Dispatch a Task
 
 ```sh
-factory serve --port 4310
+susu serve --port 4310
 ```
 
 Open the Web Control Board at `http://127.0.0.1:4310`, or dispatch from your terminal:
 
 ```sh
-factory add "Add dark mode toggle with persistent state" --repo ~/allprojects/my-app --type web
+susu add "Add dark mode toggle with persistent state" --repo ~/allprojects/my-app --type web
 ```
 
 ---
@@ -100,28 +100,28 @@ factory add "Add dark mode toggle with persistent state" --repo ~/allprojects/my
 
 | Command | Description |
 | :--- | :--- |
-| `factory serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20] [--runner <path>]` | Start the orchestrator daemon, API, SSE stream, and embedded Web Board. |
-| `factory service [install\|uninstall\|start\|stop\|restart\|status\|logs] [--port 4310]` | Manage the `systemd --user` background daemon (`~/.config/systemd/user/agent-factory.service`). |
-| `factory add "<goal>" --repo <path> [--title "..."] [--type auto\|web\|api\|cli] [--priority 1-5] [--builder <vendor>] [--depends-on id1,id2] [--timeout-profile standard\|extended\|unlimited]` | Queue a new task card (optionally waiting for parent tasks or overriding timeout profile). |
-| `factory status` | Show live `agy` quota summary and all task statuses. |
-| `factory inspect <task-id>` | Print full task JSON, spec, run history (with token counts), and verified evidence manifest. |
-| `factory watch [task-id] [--server http://127.0.0.1:4310]` | Stream formatted live agent activity (`[TOOL]`, `[OUT]`, `[ERR]`, `[DONE]`) via SSE, or read the latest offline `.jsonl` log. |
-| `factory attach <task-id>` | Attach to the task's isolated worktree via `herdr-core` (`hc`) or open an interactive `$SHELL`. |
-| `factory approve <task-id>` | Push the verified branch, open a GitHub PR (`gh pr create`), clean up the worktree, and mark `MERGED`. |
-| `factory reject <task-id> --note "<feedback>"` | Return a `HUMAN_GATE` or `BLOCKED` card to `BUILDING` with your instructions. |
-| `factory retry <task-id>` | Reset fix loops and retry a `BLOCKED` card. |
-| `factory abort <task-id>` | Cancel an active/parked card and remove its worktree. |
-| `factory pause` / `factory resume` | Pause or resume new task dispatches fleet-wide. |
-| `factory config [show\|init] [--config <path>] [--repo <path>]` | Initialize `~/.config/agent-factory/stages.yaml` or inspect active stage routing and installed vendors. |
-| `factory doctor` | Verify configured vendor binaries, `agent-browser`, Chromium, `ffmpeg`, `ffprobe`, `gh`, `git`, `bun`, and `agy usage`. |
-| `factory completion <bash\|zsh\|fish>` | Generate shell autocompletion script for Bash, Zsh, or Fish. |
+| `susu serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20] [--runner <path>]` | Start the orchestrator daemon, API, SSE stream, and embedded Web Board. |
+| `susu service [install\|uninstall\|start\|stop\|restart\|status\|logs] [--port 4310]` | Manage the `systemd --user` background daemon (`~/.config/systemd/user/susu.service`). |
+| `susu add "<goal>" --repo <path> [--title "..."] [--type auto\|web\|api\|cli] [--priority 1-5] [--builder <vendor>] [--depends-on id1,id2] [--timeout-profile standard\|extended\|unlimited]` | Queue a new task card (optionally waiting for parent tasks or overriding timeout profile). |
+| `susu status` | Show live `agy` quota summary and all task statuses. |
+| `susu inspect <task-id>` | Print full task JSON, spec, run history (with token counts), and verified evidence manifest. |
+| `susu watch [task-id] [--server http://127.0.0.1:4310]` | Stream formatted live agent activity (`[TOOL]`, `[OUT]`, `[ERR]`, `[DONE]`) via SSE, or read the latest offline `.jsonl` log. |
+| `susu attach <task-id>` | Attach to the task's isolated worktree via `herdr-core` (`hc`) or open an interactive `$SHELL`. |
+| `susu approve <task-id>` | Push the verified branch, open a GitHub PR (`gh pr create`), clean up the worktree, and mark `MERGED`. |
+| `susu reject <task-id> --note "<feedback>"` | Return a `HUMAN_GATE` or `BLOCKED` card to `BUILDING` with your instructions. |
+| `susu retry <task-id>` | Reset fix loops and retry a `BLOCKED` card. |
+| `susu abort <task-id>` | Cancel an active/parked card and remove its worktree. |
+| `susu pause` / `susu resume` | Pause or resume new task dispatches fleet-wide. |
+| `susu config [show\|init] [--config <path>] [--repo <path>]` | Initialize `~/.config/susu/stages.yaml` or inspect active stage routing and installed vendors. |
+| `susu doctor` | Verify configured vendor binaries, `agent-browser`, Chromium, `ffmpeg`, `ffprobe`, `gh`, `git`, `bun`, and `agy usage`. |
+| `susu completion <bash\|zsh\|fish>` | Generate shell autocompletion script for Bash, Zsh, or Fish. |
 
 See [docs/CLI.md](./docs/CLI.md) for full flag documentation and shell completion setup:
 
 ```sh
 # Bash / Zsh / Fish autocompletion
-source <(factory completion bash)
-factory completion fish > ~/.config/fish/completions/factory.fish
+source <(susu completion bash)
+susu completion fish > ~/.config/fish/completions/susu.fish
 ```
 
 ---
@@ -129,12 +129,12 @@ factory completion fish > ~/.config/fish/completions/factory.fish
 ## Stage Routing, Fallbacks & Pluggable CLI Vendors
 
 Routing is hot-reloaded before every stage from:
-1. Global config: `~/.config/agent-factory/stages.yaml`
-2. Optional per-repo override: `<repo>/.factory/stages.yaml`
+1. Global config: `~/.config/susu/stages.yaml`
+2. Optional per-repo override: `<repo>/.susu/stages.yaml`
 
 ### Built-in Vendor Presets
 
-`agent-factory` ships with presets for 7 CLIs and supports any custom CLI under `vendors:`:
+`susu` ships with presets for 7 CLIs and supports any custom CLI under `vendors:`:
 
 | Vendor | Default Model | Schema Mode | Key Behavior |
 | :--- | :--- | :--- | :--- |
@@ -190,7 +190,7 @@ stages:
 - **Activity Watchdog (`idle_timeout`)**: Resets on stdout/stderr lines AND shallow worktree file/index modifications (`latestWorktreeMod`), so long quiet test suites or builds stay alive. Emits a soft `[WARN]` at 50% idle and supports `"none"`/`"unlimited"`/`"0"` to disable.
 - **Graceful Termination (`SIGTERM` -> `SIGKILL`)**: On timeout or abort, sends `SIGTERM` to the process group with a 5-second grace window so the CLI flushes logs and token usage before falling back to `SIGKILL`.
 - **Per-Task Timeout Profiles**: Dispatch tasks with `--timeout-profile standard|extended|unlimited` (`1x`, `2x`, or disabled) via CLI or the Web UI **+ New Task** modal.
-- **Custom Stage Instructions**: Override per-stage role/rule instructions under `stages.<stage>.instructions` in `~/.config/agent-factory/stages.yaml`, `<repo>/.factory/stages.yaml`, or via the **Routing -> Stage Instructions** tab in the Web UI (dynamic goal, spec, diff, evidence, and JSON schemas remain enforced automatically).
+- **Custom Stage Instructions**: Override per-stage role/rule instructions under `stages.<stage>.instructions` in `~/.config/susu/stages.yaml`, `<repo>/.susu/stages.yaml`, or via the **Routing -> Stage Instructions** tab in the Web UI (dynamic goal, spec, diff, evidence, and JSON schemas remain enforced automatically).
 - **Automatic Fallback**: If a primary agent fails, times out, or `agy` remaining quota drops below `min_agy_pct`, the orchestrator switches once to `fallback` and records the exact vendor/model and token counts in `task_runs`.
 - **SHA-256 Cycle Breaker**: Hashes `(stage + normalized error + git diff hash)` on every failure. Repeating the exact same failure or exceeding `max_fix_loops` moves the card to `BLOCKED` and fires `notify-send`.
 
@@ -220,7 +220,7 @@ Served at `http://127.0.0.1:4310`:
 
 ## Natural-Language Control Skill
 
-The bundled skill at `.agents/skills/agent-factory/SKILL.md` (installed to `~/.agents/skills/agent-factory` via `make install`) enables any agent session to dispatch tasks, monitor live output, adjust `stages.yaml`, and summarize verified Human Gate evidence bundles before asking your permission to run `factory approve <id>`.
+The bundled skill at `.agents/skills/susu/SKILL.md` (installed to `~/.agents/skills/susu` via `make install`) enables any agent session to dispatch tasks, monitor live output, adjust `stages.yaml`, and summarize verified Human Gate evidence bundles before asking your permission to run `susu approve <id>`.
 
 ---
 
@@ -228,17 +228,17 @@ The bundled skill at `.agents/skills/agent-factory/SKILL.md` (installed to `~/.a
 
 | Path | Contents |
 | :--- | :--- |
-| `~/.config/agent-factory/stages.yaml` | Global stage routing, vendor presets, quota floors, and timeouts |
-| `~/.local/share/agent-factory/factory.db` | SQLite database (WAL mode) |
-| `~/.local/share/agent-factory/worktrees/` | External isolated Git worktrees per task |
-| `~/.local/share/agent-factory/logs/` | Raw NDJSON agent run transcripts (`<task>-<stage>-<ts>.jsonl`) |
-| `~/.local/share/agent-factory/evidence/<task-id>/` | Captured `.mp4`, `.png` keyframes, `trace.zip`, `console_errors.json`, and `evidence.json` |
+| `~/.config/susu/stages.yaml` | Global stage routing, vendor presets, quota floors, and timeouts |
+| `~/.local/share/susu/susu.db` | SQLite database (WAL mode) |
+| `~/.local/share/susu/worktrees/` | External isolated Git worktrees per task |
+| `~/.local/share/susu/logs/` | Raw NDJSON agent run transcripts (`<task>-<stage>-<ts>.jsonl`) |
+| `~/.local/share/susu/evidence/<task-id>/` | Captured `.mp4`, `.png` keyframes, `trace.zip`, `console_errors.json`, and `evidence.json` |
 
 ### Development Commands
 
 ```sh
 make build-web   # Build React/Vite UI into internal/server/dist
-make build       # Build single binary bin/factory
+make build       # Build single binary bin/susu
 make test        # Run go test -race ./...
 make lint        # Run go vet ./... and bunx tsc --noEmit
 make check       # Full lint + test + build gate

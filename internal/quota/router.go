@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/danny/agent-factory/internal/store"
+	"github.com/danny/susu/internal/store"
 )
 
 // RoutePlan selects the runtime, model, and turn/timeout cap for a stage.

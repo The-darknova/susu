@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/danny/agent-factory/internal/store"
+	"github.com/danny/susu/internal/store"
 )
 
 func TestParseAgyUsageAndFloor(t *testing.T) {
@@ -65,7 +65,7 @@ func TestEnsureDefaultConfigAndRepoOverride(t *testing.T) {
 	}
 
 	repoDir := filepath.Join(tmp, "repo")
-	if err := os.MkdirAll(filepath.Join(repoDir, ".factory"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repoDir, ".susu"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	overrideYAML := `
@@ -78,7 +78,7 @@ stages:
       model: grok-4.7
       max_turns: 40
 `
-	if err := os.WriteFile(filepath.Join(repoDir, ".factory", "stages.yaml"), []byte(overrideYAML), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, ".susu", "stages.yaml"), []byte(overrideYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -98,7 +98,7 @@ stages:
 
 	// Custom vendor override test
 	customRepo := filepath.Join(tmp, "custom-repo")
-	if err := os.MkdirAll(filepath.Join(customRepo, ".factory"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(customRepo, ".susu"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	customYAML := `
@@ -113,7 +113,7 @@ stages:
       vendor: myagent
       model: v2
 `
-	if err := os.WriteFile(filepath.Join(customRepo, ".factory", "stages.yaml"), []byte(customYAML), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(customRepo, ".susu", "stages.yaml"), []byte(customYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	customEff, err := LoadEffectiveConfig(globalCfg, customRepo)
@@ -183,7 +183,7 @@ func TestGitHubPolicyDefaultsAndOverride(t *testing.T) {
 	}
 
 	repoDir := filepath.Join(tmp, "repo")
-	if err := os.MkdirAll(filepath.Join(repoDir, ".factory"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repoDir, ".susu"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	overrideYAML := `
@@ -191,7 +191,7 @@ github:
   comment_on_issue_claim: false
   upload_evidence_gist: false
 `
-	if err := os.WriteFile(filepath.Join(repoDir, ".factory", "stages.yaml"), []byte(overrideYAML), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, ".susu", "stages.yaml"), []byte(overrideYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

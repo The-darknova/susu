@@ -1332,17 +1332,17 @@ export function TaskDrawer({
                       <button
                         type="button"
                         className="copy-pill"
-                        onClick={() => onCopy("Attach command", `factory attach ${task.id}`)}
+                        onClick={() => onCopy("Attach command", `susu attach ${task.id}`)}
                       >
-                        <code>factory attach {task.id}</code>
+                        <code>susu attach {task.id}</code>
                         <IconCopy size={11} />
                       </button>
                       <button
                         type="button"
                         className="copy-pill"
-                        onClick={() => onCopy("Watch command", `factory watch ${task.id}`)}
+                        onClick={() => onCopy("Watch command", `susu watch ${task.id}`)}
                       >
-                        <code>factory watch {task.id}</code>
+                        <code>susu watch {task.id}</code>
                         <IconCopy size={11} />
                       </button>
                     </div>

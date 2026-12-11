@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/danny/agent-factory/internal/adapters"
-	"github.com/danny/agent-factory/internal/orchestrator"
-	"github.com/danny/agent-factory/internal/quota"
-	"github.com/danny/agent-factory/internal/store"
-	"github.com/danny/agent-factory/internal/worktree"
+	"github.com/danny/susu/internal/adapters"
+	"github.com/danny/susu/internal/orchestrator"
+	"github.com/danny/susu/internal/quota"
+	"github.com/danny/susu/internal/store"
+	"github.com/danny/susu/internal/worktree"
 )
 
 // Server exposes the REST/SSE API and embedded Web Board UI.

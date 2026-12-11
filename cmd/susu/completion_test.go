@@ -11,7 +11,7 @@ func TestGenerateCompletion(t *testing.T) {
 		if err != nil {
 			t.Fatalf("generateCompletion(%s) failed: %v", sh, err)
 		}
-		if !strings.Contains(out, "factory") || !strings.Contains(out, "timeout-profile") || !strings.Contains(out, "issue") || !strings.Contains(out, "validate") || !strings.Contains(out, "instruct") {
+		if !strings.Contains(out, "susu") || !strings.Contains(out, "timeout-profile") || !strings.Contains(out, "issue") || !strings.Contains(out, "validate") || !strings.Contains(out, "instruct") {
 			t.Fatalf("completion for %s missing expected tokens", sh)
 		}
 	}

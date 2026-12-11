@@ -18,12 +18,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/danny/agent-factory/internal/adapters"
-	ghclient "github.com/danny/agent-factory/internal/github"
-	"github.com/danny/agent-factory/internal/orchestrator"
-	"github.com/danny/agent-factory/internal/quota"
-	"github.com/danny/agent-factory/internal/server"
-	"github.com/danny/agent-factory/internal/store"
+	"github.com/danny/susu/internal/adapters"
+	ghclient "github.com/danny/susu/internal/github"
+	"github.com/danny/susu/internal/orchestrator"
+	"github.com/danny/susu/internal/quota"
+	"github.com/danny/susu/internal/server"
+	"github.com/danny/susu/internal/store"
 )
 
 func main() {
@@ -91,33 +91,33 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Print(`agent-factory - Autonomous Multi-Agent Orchestrator (agy + grok)
+	fmt.Print(`susu - Autonomous Multi-Agent Task Engine (agy + grok)
 
 Usage:
-  factory serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20] [--runner <path>]
-  factory add "<goal>" [--repo <path>] [--kind auto|quick|research|docs|system_ops|coding] [--title "..."] [--issue <num|url>] [--type auto|web|api|cli] [--priority 3] [--builder <vendor>] [--depends-on id1,id2] [--timeout-profile standard|extended|unlimited]
-  factory status
-  factory inspect <task-id>
-  factory watch [task-id] [--server http://127.0.0.1:4310]
-  factory attach <task-id>
-  factory validate <task-id>
-  factory instruct <task-id> "<instruction>"
-  factory approve <task-id>
-  factory reject <task-id> --note "<feedback>"
-  factory retry <task-id>
-  factory abort <task-id>
-  factory rm <task-id>
-  factory pause | resume
-  factory config [show|init] [--config <path>] [--repo <path>]
-  factory service [install|uninstall|start|stop|restart|status|logs] [--port 4310]
-  factory doctor
-  factory completion <bash|zsh|fish>
+  susu serve [--port 4310] [--db <path>] [--config <path>] [--concurrency 2] [--min-quota 20] [--runner <path>]
+  susu add "<goal>" [--repo <path>] [--kind auto|quick|research|docs|system_ops|coding] [--title "..."] [--issue <num|url>] [--type auto|web|api|cli] [--priority 3] [--builder <vendor>] [--depends-on id1,id2] [--timeout-profile standard|extended|unlimited]
+  susu status
+  susu inspect <task-id>
+  susu watch [task-id] [--server http://127.0.0.1:4310]
+  susu attach <task-id>
+  susu validate <task-id>
+  susu instruct <task-id> "<instruction>"
+  susu approve <task-id>
+  susu reject <task-id> --note "<feedback>"
+  susu retry <task-id>
+  susu abort <task-id>
+  susu rm <task-id>
+  susu pause | resume
+  susu config [show|init] [--config <path>] [--repo <path>]
+  susu service [install|uninstall|start|stop|restart|status|logs] [--port 4310]
+  susu doctor
+  susu completion <bash|zsh|fish>
 `)
 }
 
 func defaultDBPath() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", "agent-factory", "factory.db")
+	return filepath.Join(home, ".local", "share", "susu", "susu.db")
 }
 
 func defaultRunnerScript() string {
@@ -133,7 +133,8 @@ func defaultRunnerScript() string {
 			return abs
 		}
 	}
-	return "/home/danny/allprojects/agent-factory/runners/playwright-proof.ts"
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "allprojects", "susu", "runners", "playwright-proof.ts")
 }
 
 func cmdServe(args []string) error {
@@ -178,7 +179,7 @@ func cmdServe(args []string) error {
 		_ = httpSrv.Shutdown(shutCtx)
 	}()
 
-	fmt.Printf("Agent Factory listening on http://127.0.0.1:%d (db: %s)\n", *port, *dbPath)
+	fmt.Printf("Susu listening on http://127.0.0.1:%d (db: %s)\n", *port, *dbPath)
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}
@@ -202,7 +203,7 @@ func cmdAdd(args []string) error {
 
 	goal := strings.TrimSpace(strings.Join(fs.Args(), " "))
 	if goal == "" && strings.TrimSpace(*issue) == "" {
-		return fmt.Errorf("usage: factory add \"<goal>\" [--repo <path>] [--kind auto|quick|research|docs|system_ops|coding]")
+		return fmt.Errorf("usage: susu add \"<goal>\" [--repo <path>] [--kind auto|quick|research|docs|system_ops|coding]")
 	}
 	var absRepo string
 	if strings.TrimSpace(*repo) != "" {
@@ -291,7 +292,7 @@ func cmdAdd(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Created %s [%s/%s] (queued in SQLite; start daemon with `factory serve`)\n", t.ID, t.Status, t.TaskKind)
+	fmt.Printf("Created %s [%s/%s] (queued in SQLite; start daemon with `susu serve`)\n", t.ID, t.Status, t.TaskKind)
 	return nil
 }
 
@@ -347,7 +348,7 @@ func cmdInspect(args []string) error {
 	_ = fs.Parse(args)
 
 	if len(fs.Args()) < 1 {
-		return fmt.Errorf("usage: factory inspect <task-id>")
+		return fmt.Errorf("usage: susu inspect <task-id>")
 	}
 	id := fs.Args()[0]
 
@@ -380,7 +381,7 @@ func cmdValidate(args []string) error {
 	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
 	_ = fs.Parse(args)
 	if len(fs.Args()) < 1 {
-		return fmt.Errorf("usage: factory validate <task-id>")
+		return fmt.Errorf("usage: susu validate <task-id>")
 	}
 	id := fs.Args()[0]
 	var t store.Task
@@ -396,7 +397,7 @@ func cmdInstruct(args []string) error {
 	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
 	_ = fs.Parse(args)
 	if len(fs.Args()) < 2 {
-		return fmt.Errorf("usage: factory instruct <task-id> \"<instruction>\"")
+		return fmt.Errorf("usage: susu instruct <task-id> \"<instruction>\"")
 	}
 	id := fs.Args()[0]
 	instruction := strings.TrimSpace(strings.Join(fs.Args()[1:], " "))
@@ -419,7 +420,7 @@ func cmdApprove(args []string) error {
 	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
 	_ = fs.Parse(args)
 	if len(fs.Args()) < 1 {
-		return fmt.Errorf("usage: factory approve <task-id>")
+		return fmt.Errorf("usage: susu approve <task-id>")
 	}
 	id := fs.Args()[0]
 	var t store.Task
@@ -436,7 +437,7 @@ func cmdReject(args []string) error {
 	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
 	_ = fs.Parse(args)
 	if len(fs.Args()) < 1 || strings.TrimSpace(*note) == "" {
-		return fmt.Errorf("usage: factory reject <task-id> --note \"<feedback>\"")
+		return fmt.Errorf("usage: susu reject <task-id> --note \"<feedback>\"")
 	}
 	id := fs.Args()[0]
 	var t store.Task
@@ -452,7 +453,7 @@ func cmdAbort(args []string) error {
 	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
 	_ = fs.Parse(args)
 	if len(fs.Args()) < 1 {
-		return fmt.Errorf("usage: factory abort <task-id>")
+		return fmt.Errorf("usage: susu abort <task-id>")
 	}
 	id := fs.Args()[0]
 	var t store.Task
@@ -469,7 +470,7 @@ func cmdRemove(args []string) error {
 	dbPath := fs.String("db", defaultDBPath(), "Fallback SQLite path if daemon is offline")
 	_ = fs.Parse(args)
 	if len(fs.Args()) < 1 {
-		return fmt.Errorf("usage: factory rm <task-id>")
+		return fmt.Errorf("usage: susu rm <task-id>")
 	}
 	id := fs.Args()[0]
 
@@ -500,7 +501,7 @@ func cmdRetry(args []string) error {
 	serverURL := fs.String("server", "http://127.0.0.1:4310", "Daemon URL")
 	_ = fs.Parse(args)
 	if len(fs.Args()) < 1 {
-		return fmt.Errorf("usage: factory retry <task-id>")
+		return fmt.Errorf("usage: susu retry <task-id>")
 	}
 	id := fs.Args()[0]
 	var t store.Task
@@ -591,7 +592,7 @@ func cmdConfig(args []string) error {
 
 	fs := flag.NewFlagSet("config", flag.ExitOnError)
 	cfgPath := fs.String("config", quota.DefaultConfigPath(), "Path to stages.yaml")
-	repoPath := fs.String("repo", "", "Optional repo path to merge <repo>/.factory/stages.yaml")
+	repoPath := fs.String("repo", "", "Optional repo path to merge <repo>/.susu/stages.yaml")
 	_ = fs.Parse(rest)
 
 	switch action {
@@ -611,7 +612,7 @@ func cmdConfig(args []string) error {
 		}
 		fmt.Printf("Config file: %s\n", *cfgPath)
 		if *repoPath != "" {
-			fmt.Printf("Repo override: %s/.factory/stages.yaml (if present)\n", *repoPath)
+			fmt.Printf("Repo override: %s/.susu/stages.yaml (if present)\n", *repoPath)
 		}
 		fmt.Printf("Quota policy: min_agy_pct=%d%% | max_concurrency=%d | max_fix_loops=%d\n",
 			cfg.Quota.MinAgyPct, cfg.Quota.MaxConcurrency, cfg.Quota.MaxFixLoops)
@@ -726,7 +727,7 @@ func cmdWatch(args []string) error {
 
 func watchOfflineLog(taskID string) error {
 	home, _ := os.UserHomeDir()
-	pattern := filepath.Join(home, ".local", "share", "agent-factory", "logs", taskID+"-*.jsonl")
+	pattern := filepath.Join(home, ".local", "share", "susu", "logs", taskID+"-*.jsonl")
 	matches, _ := filepath.Glob(pattern)
 	if len(matches) == 0 {
 		return fmt.Errorf("daemon offline and no logs found for %s", taskID)
@@ -756,7 +757,7 @@ func cmdAttach(args []string) error {
 	_ = fs.Parse(args)
 
 	if len(fs.Args()) < 1 {
-		return fmt.Errorf("usage: factory attach <task-id>")
+		return fmt.Errorf("usage: susu attach <task-id>")
 	}
 	id := fs.Args()[0]
 
@@ -790,7 +791,7 @@ func cmdAttach(args []string) error {
 	}
 
 	if _, err := exec.LookPath("hc"); err == nil {
-		termName := "factory-" + id
+		termName := "susu-" + id
 		fmt.Printf("Attaching via herdr-core (%s) in %s (detach with Ctrl+\\)...\n", termName, wtPath)
 		attachCmd := exec.Command("hc", "attach", termName)
 		attachCmd.Stdin = os.Stdin
@@ -838,8 +839,8 @@ func cmdService(args []string) error {
 		return err
 	}
 	unitDir := filepath.Join(home, ".config", "systemd", "user")
-	unitPath := filepath.Join(unitDir, "agent-factory.service")
-	const unitName = "agent-factory.service"
+	unitPath := filepath.Join(unitDir, "susu.service")
+	const unitName = "susu.service"
 
 	switch action {
 	case "install":
@@ -860,12 +861,12 @@ func cmdService(args []string) error {
 		}, ":")
 
 		unit := fmt.Sprintf(`[Unit]
-Description=Agent Factory Autonomous Orchestrator
+Description=Susu Autonomous Task Engine
 After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%s/.local/bin/factory serve --port %d
+ExecStart=%s/.local/bin/susu serve --port %d
 Restart=on-failure
 RestartSec=3
 Environment="HOME=%s"

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/danny/agent-factory/internal/adapters"
-	"github.com/danny/agent-factory/internal/proof"
-	"github.com/danny/agent-factory/internal/store"
+	"github.com/danny/susu/internal/adapters"
+	"github.com/danny/susu/internal/proof"
+	"github.com/danny/susu/internal/store"
 )
 
 func TestParseIssueRef(t *testing.T) {
@@ -24,9 +24,9 @@ func TestParseIssueRef(t *testing.T) {
 	}{
 		{"42", true, "#42", "#42", "42", ""},
 		{"#42", true, "#42", "#42", "42", ""},
-		{"danny/agent-factory#17", true, "danny/agent-factory#17", "danny/agent-factory#17", "17", "danny/agent-factory"},
-		{"https://github.com/danny/agent-factory/issues/99", true, "https://github.com/danny/agent-factory/issues/99", "danny/agent-factory#99", "https://github.com/danny/agent-factory/issues/99", "danny/agent-factory"},
-		{"https://github.com/danny/agent-factory/issues/99/?foo=1#issuecomment-2", true, "https://github.com/danny/agent-factory/issues/99", "danny/agent-factory#99", "https://github.com/danny/agent-factory/issues/99", "danny/agent-factory"},
+		{"danny/susu#17", true, "danny/susu#17", "danny/susu#17", "17", "danny/susu"},
+		{"https://github.com/danny/susu/issues/99", true, "https://github.com/danny/susu/issues/99", "danny/susu#99", "https://github.com/danny/susu/issues/99", "danny/susu"},
+		{"https://github.com/danny/susu/issues/99/?foo=1#issuecomment-2", true, "https://github.com/danny/susu/issues/99", "danny/susu#99", "https://github.com/danny/susu/issues/99", "danny/susu"},
 		{"", false, "", "", "", ""},
 		{"#0", false, "", "", "", ""},
 		{"not-an-issue", false, "", "", "", ""},
@@ -195,7 +195,7 @@ func TestFormatters(t *testing.T) {
 
 	issueReady := FormatIssuePRReadyComment(IssuePRCommentInput{
 		TaskID:  "t-1234",
-		PRURL:   "https://github.com/danny/agent-factory/pull/10",
+		PRURL:   "https://github.com/danny/susu/pull/10",
 		HeadSHA: "abcdef12",
 		Summary: "All checks green",
 		Manifest: &proof.EvidenceManifest{
@@ -203,7 +203,7 @@ func TestFormatters(t *testing.T) {
 			Screenshots: []proof.ScreenshotEntry{{Path: "01.png"}},
 		},
 	})
-	if !strings.Contains(issueReady, "Pull Request Ready") || !strings.Contains(issueReady, "https://github.com/danny/agent-factory/pull/10") {
+	if !strings.Contains(issueReady, "Pull Request Ready") || !strings.Contains(issueReady, "https://github.com/danny/susu/pull/10") {
 		t.Fatalf("unexpected issue ready comment:\n%s", issueReady)
 	}
 }

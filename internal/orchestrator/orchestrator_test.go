@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/danny/agent-factory/internal/adapters"
-	ghclient "github.com/danny/agent-factory/internal/github"
-	"github.com/danny/agent-factory/internal/proof"
-	"github.com/danny/agent-factory/internal/store"
-	"github.com/danny/agent-factory/internal/worktree"
+	"github.com/danny/susu/internal/adapters"
+	ghclient "github.com/danny/susu/internal/github"
+	"github.com/danny/susu/internal/proof"
+	"github.com/danny/susu/internal/store"
+	"github.com/danny/susu/internal/worktree"
 )
 
 func TestRejectRetryAbort(t *testing.T) {
