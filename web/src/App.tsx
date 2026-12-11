@@ -68,6 +68,7 @@ export function App() {
   const [routingConfig, setRoutingConfig] = useState<StagesConfigResponse | null>(null);
   const [rejectNote, setRejectNote] = useState("");
   const [instructText, setInstructText] = useState("");
+  const [sendingMode, setSendingMode] = useState<"instruct" | "reject" | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [liveEvents, setLiveEvents] = useState<TaskEvent[]>([]);
 
@@ -137,21 +138,31 @@ export function App() {
 
   const openTask = useCallback(async (id: string) => {
     setSelectedId(id);
-    const [detailRes, diffRes, evRes] = await Promise.all([
-      fetch(`/api/tasks/${id}`),
-      fetch(`/api/tasks/${id}/diff`),
-      fetch(`/api/tasks/${id}/evidence`)
-    ]);
+    const detailRes = await fetch(`/api/tasks/${id}`);
     if (!detailRes.ok) return;
     const detail = await detailRes.json();
-    const diffData = diffRes.ok ? await diffRes.json() : { diff: "" };
-    const evData = evRes.ok ? await evRes.json() : { manifest: null };
+    let manifest: EvidenceManifest | null = null;
+    if (detail.evidence?.manifest_json) {
+      try {
+        manifest = JSON.parse(detail.evidence.manifest_json) as EvidenceManifest;
+      } catch {
+        manifest = null;
+      }
+    }
+    let diff = "";
+    if (detail.task?.worktree_path) {
+      const diffRes = await fetch(`/api/tasks/${id}/diff`);
+      if (diffRes.ok) {
+        const diffData = await diffRes.json();
+        diff = diffData.diff || "";
+      }
+    }
     setSelectedDetail({
       task: detail.task,
       runs: detail.runs || [],
       events: detail.events || [],
-      diff: diffData.diff || "",
-      manifest: evData.manifest || null,
+      diff,
+      manifest,
       children: detail.children || [],
       messages: detail.messages || []
     });
@@ -404,6 +415,7 @@ export function App() {
   const runInstruct = async (instruction: string) => {
     if (!selectedId || !instruction.trim()) return;
     setBusyAction(true);
+    setSendingMode("instruct");
     try {
       const res = await fetch(`/api/tasks/${selectedId}/instruct`, {
         method: "POST",
@@ -421,6 +433,7 @@ export function App() {
         await openTask(selectedId);
       }
     } finally {
+      setSendingMode(null);
       setBusyAction(false);
     }
   };
@@ -428,6 +441,9 @@ export function App() {
   const runAction = async (path: string, body?: object) => {
     if (!selectedId) return;
     setBusyAction(true);
+    if (path === "reject") {
+      setSendingMode("reject");
+    }
     try {
       const res = await fetch(`/api/tasks/${selectedId}/${path}`, {
         method: "POST",
@@ -439,11 +455,13 @@ export function App() {
         pushToast("error", data.error || "Action failed");
       } else {
         setRejectNote("");
+        setInstructText("");
         pushToast("success", `Action "${path}" completed`);
         await refreshAll();
         await openTask(selectedId);
       }
     } finally {
+      setSendingMode(null);
       setBusyAction(false);
     }
   };
@@ -613,6 +631,7 @@ export function App() {
           liveEvents={liveEvents}
           rejectNote={rejectNote}
           instructText={instructText}
+          sendingMode={sendingMode}
           busyAction={busyAction}
           onRejectNoteChange={setRejectNote}
           onInstructTextChange={setInstructText}
