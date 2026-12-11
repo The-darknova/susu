@@ -9,10 +9,10 @@ build: build-web
 	mkdir -p bin
 	go build -o bin/susu ./cmd/susu
 
-test:
+test: build-web
 	go test -race ./...
 
-lint:
+lint: build-web
 	go vet ./...
 	cd web && bunx tsc --noEmit
 
