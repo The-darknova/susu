@@ -20,5 +20,13 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
 
+      - name: Install proof runner dependencies (ffmpeg, Playwright Chromium)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          cd runners
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+
       - name: Run full check (lint, test -race, build)
         run: make check
